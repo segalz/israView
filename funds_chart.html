@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מערכת מעקב קרנות</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #131722;
+            --panel-color: #1E222D;
+            --border-color: #2A2E39;
+            --text-primary: #D1D4DC;
+            --text-secondary: #787B86;
+            --accent-color: #2962FF;
+            --up-color: #089981;
+            --down-color: #F23645;
+            --hover-color: #2A2E39;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', 'Heebo', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* Sidebar - Fund List */
+        .sidebar {
+            width: 320px;
+            background-color: var(--panel-color);
+            border-left: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        .sidebar-header {
+            padding: 16px;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .fund-list {
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .fund-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: background-color 0.2s;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .fund-item:hover { background-color: var(--hover-color); }
+        .fund-item.active { background-color: #2962ff1a; border-right: 3px solid var(--accent-color); }
+
+        .fund-row-top { display: flex; justify-content: space-between; align-items: baseline; }
+        .fund-symbol { font-weight: 600; font-size: 0.95rem; color: #fff; }
+        .fund-price { font-weight: 500; }
+        
+        .fund-row-bottom { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; }
+        .fund-name { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+        .fund-change { font-weight: 500; }
+        
+        .text-up { color: var(--up-color); }
+        .text-down { color: var(--down-color); }
+
+        /* Fund Details Footer */
+        .fund-details {
+            padding: 16px;
+            background-color: #1a1e29;
+            border-top: 1px solid var(--border-color);
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .details-title {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+            border-bottom: 1px solid #2a2e3955;
+            padding-bottom: 8px;
+        }
+        
+        .detail-row:last-child { border-bottom: none; padding-bottom: 0; }
+        
+        .detail-label { color: var(--text-secondary); }
+        .detail-value { font-weight: 500; direction: ltr; }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        /* Top Toolbar */
+        .toolbar {
+            height: 56px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            padding: 0 16px;
+            gap: 16px;
+            background-color: var(--bg-color);
+        }
+
+        .current-fund-info {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            margin-left: auto; /* Push to right in RTL */
+        }
+
+        .current-symbol { font-size: 1.2rem; font-weight: 700; color: #fff; }
+        .current-price { font-size: 1.2rem; font-weight: 600; color: var(--accent-color); }
+
+        .chart-controls {
+            display: flex;
+            gap: 4px;
+            background: var(--panel-color);
+            padding: 4px;
+            border-radius: 4px;
+        }
+
+        .control-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.85rem;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .control-btn:hover { color: var(--text-primary); background: var(--hover-color); }
+        .control-btn.active { color: var(--accent-color); background: #2962ff1a; }
+        .control-btn.compare-active { color: #fff; background: var(--accent-color); }
+
+        /* Chart Area */
+        .chart-container {
+            flex: 1;
+            padding: 16px;
+            position: relative;
+        }
+
+        canvas { width: 100% !important; height: 100% !important; }
+
+        /* Helpers */
+        .hidden { display: none !important; }
+        .loading-overlay {
+            position: absolute; inset: 0; background: rgba(19, 23, 34, 0.8);
+            display: flex; align-items: center; justify-content: center;
+            color: var(--accent-color); font-size: 1.2rem; z-index: 50;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--bg-color); }
+        ::-webkit-scrollbar-thumb { background: #434651; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #565A69; }
+
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            .sidebar { width: 100%; height: 45vh; border-left: none; border-top: 1px solid var(--border-color); order: 2; }
+            .main-content { height: 55vh; order: 1; }
+            .fund-name { max-width: 200px; }
+            .chart-overlay { display: none; } /* Hide overlay on small screens to avoid clutter */
+        }
+
+        .chart-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(30, 34, 45, 0.95);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+            z-index: 30;
+            min-width: 220px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            backdrop-filter: blur(4px);
+        }
+        
+        .overlay-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: #fff;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+        }
+
+        .overlay-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+            margin-bottom: 8px;
+        }
+        .overlay-row:last-child { margin-bottom: 0; }
+        .overlay-label { color: var(--text-secondary); }
+        .overlay-value { font-weight: 500; direction: ltr; color: var(--text-primary); }
+    </style>
+</head>
+<body>
+    <div class="main-content">
+        <header class="toolbar">
+            <div class="current-fund-info" id="currentFundInfo">
+                <span class="current-symbol">טוען...</span>
+            </div>
+            
+            <div class="chart-controls">
+                <button class="control-btn" data-type="daily" onclick="setChartType('daily')">קווי יומי</button>
+                <button class="control-btn active" data-type="candle" onclick="setChartType('candle')">נרות שבועי</button>
+            </div>
+
+            <button class="control-btn" id="compareBtn" onclick="toggleCompareMode()">📊 השוואה</button>
+        </header>
+
+        <div class="chart-container">
+            <div id="loading" class="loading-overlay">טוען נתונים...</div>
+            <div id="chartOverlay" class="chart-overlay hidden">
+                <!-- Fees injected here -->
+            </div>
+            <canvas id="mainChart"></canvas>
+        </div>
+    </div>
+
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <span>רשימת קרנות</span>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span style="font-size: 0.8em; color: var(--text-secondary);" id="lastUpdateDate"></span>
+                <button onclick="toggleSettingsModal()" style="background:var(--accent-color); border:none; color:white; cursor:pointer; font-size:0.8rem; padding:4px 10px; border-radius:4px; display:flex; align-items:center; gap:5px; font-weight:500;">
+                    <span>ניהול</span> ⚙️
+                </button>
+            </div>
+        </div>
+        <div class="fund-list" id="fundList">
+            <!-- Funds will be injected here -->
+        </div>
+        
+        <!-- New Fixed Details Container -->
+        <div class="fund-details" id="fundDetails">
+            <div class="details-title">נתוני תשואה וסיכון (Maya)</div>
+            <div id="detailsContent">
+                <!-- Details injected here -->
+                <div style="text-align:center; color: var(--text-secondary); padding: 10px;">בחר קרן להצגת נתונים</div>
+            </div>
+        </div>
+    </aside>
+
+    <script>
+        let fundsData = null;
+        let chart = null;
+        let currentFundId = null;
+        let chartType = 'candle'; // 'candle' or 'daily'
+        let isCompareMode = false;
+
+        const FUND_COLORS = [
+            '#2962FF', '#E91E63', '#9C27B0', '#00E676', 
+            '#FFCA28', '#FF5722', '#00B0FF', '#651FFF'
+        ];
+
+        async function init() {
+            try {
+                const response = await fetch('funds_log.json?t=' + new Date().getTime());
+                fundsData = await response.json();
+                
+                // Load config first
+                await loadFundsConfig();
+                
+                // Initialize Sidebar
+                renderFundList();
+                
+                // Select first fund
+                const firstId = Object.keys(fundsData).find(k => k !== 'last_updated');
+                if (firstId) selectFund(firstId);
+
+                document.getElementById('loading').classList.add('hidden');
+                document.getElementById('lastUpdateDate').innerText = fundsData.last_updated?.split(' ')[0] || '';
+
+            } catch (e) {
+                console.error(e);
+                document.getElementById('loading').innerText = 'שגיאה בטעינת הנתונים';
+            }
+        }
+
+
+
+        function renderFundList() {
+            const list = document.getElementById('fundList');
+            list.innerHTML = '';
+            
+            // Filter by active status if config is loaded
+            const activeIds = new Set(fundsConfig.filter(f => f.isActive).map(f => f.id));
+            
+            const funds = Object.entries(fundsData)
+                .filter(([k]) => k !== 'last_updated')
+                .filter(([id]) => fundsConfig.length === 0 || activeIds.has(id)) // Show all if config not loaded yet, or only active
+                .map(([id, data]) => {
+                    const history = data.history || {};
+                    const dates = Object.keys(history).sort((a,b) => new Date(b) - new Date(a));
+                    const currentPrice = dates.length ? history[dates[0]] : 0;
+                    const change = calculateChange(history);
+                    return { id, ...data, currentPrice, change };
+                })
+                .sort((a,b) => b.change - a.change); // Rank by performance
+
+            funds.forEach(fund => {
+                const item = document.createElement('div');
+                item.className = 'fund-item';
+                item.dataset.id = fund.id;
+                item.onclick = () => selectFund(fund.id);
+                
+                const changeClass = fund.change >= 0 ? 'text-up' : 'text-down';
+                const changeSign = fund.change >= 0 ? '+' : '';
+
+                item.innerHTML = `
+                    <div class="fund-row-top">
+                        <span class="fund-symbol">${fund.id}</span>
+                        <span class="fund-price">${fund.currentPrice.toFixed(2)}</span>
+                    </div>
+                    <div class="fund-row-bottom">
+                        <span class="fund-name">${fund.name}</span>
+                        <span class="fund-change ${changeClass}">${changeSign}${fund.change.toFixed(2)}%</span>
+                    </div>
+                `;
+                list.appendChild(item);
+            });
+        }
+
+        function renderDetails(fund) {
+            const container = document.getElementById('detailsContent');
+            if (!fund || !fund.details) {
+                container.innerHTML = '<div style="text-align:center; color: var(--text-secondary); padding: 10px;">אין נתונים זמינים</div>';
+                return;
+            }
+            
+            const d = fund.details;
+            const formatPct = (val) => {
+                if (val === undefined || val === null) return '-';
+                const color = val > 0 ? 'var(--up-color)' : (val < 0 ? 'var(--down-color)' : 'inherit');
+                const sign = val > 0 ? '+' : '';
+                return `<span style="color:${color}">${sign}${val}%</span>`;
+            };
+
+            container.innerHTML = `
+                <div class="detail-row">
+                    <span class="detail-label">יומי</span>
+                    <span class="detail-value">${formatPct(d.yield_1day)}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">מתחילת החודש</span>
+                    <span class="detail-value">${formatPct(d.yield_month)}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">מתחילת השנה</span>
+                    <span class="detail-value">${formatPct(d.yield_year)}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">12 חודשים</span>
+                    <span class="detail-value">${formatPct(d.yield_12m)}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">סטיית תקן</span>
+                    <span class="detail-value">${d.std_dev !== undefined ? d.std_dev : '-'}</span>
+                </div>
+            `;
+        }
+
+        function renderOverlay(fund) {
+            const overlay = document.getElementById('chartOverlay');
+            if (!fund || !fund.details || isCompareMode) {
+                overlay.classList.add('hidden');
+                return;
+            }
+
+            const d = fund.details;
+            const formatPct = (val) => {
+                if (val === undefined || val === null) return '-';
+                return `${val}%`;
+            };
+
+            overlay.innerHTML = `
+                <div class="overlay-title">נתוני קרן (Maya)</div>
+                <div class="overlay-row">
+                    <span class="overlay-label">דמי ניהול</span>
+                    <span class="overlay-value">${formatPct(d.manage_fee)}</span>
+                </div>
+                <div class="overlay-row">
+                    <span class="overlay-label">דמי נאמנות</span>
+                    <span class="overlay-value">${formatPct(d.trustee_fee)}</span>
+                </div>
+                <div class="overlay-row">
+                    <span class="overlay-label">סיווג עמלת הפצה</span>
+                    <span class="overlay-value" style="font-size: 0.85em">${d.dist_comm || '-'}</span>
+                </div>
+                <div class="overlay-row">
+                    <span class="overlay-label">שיעור הוספה</span>
+                    <span class="overlay-value">${formatPct(d.load_fee)}</span>
+                </div>
+            `;
+            overlay.classList.remove('hidden');
+        }
+
+        function selectFund(id) {
+            if (isCompareMode) toggleCompareMode(); // Exit comparing if clicking a single fund
+            
+            currentFundId = id;
+            
+            // UI Updates
+            document.querySelectorAll('.fund-item').forEach(el => el.classList.remove('active'));
+            document.querySelector(`.fund-item[data-id="${id}"]`)?.classList.add('active');
+            
+            // Construct fund object with ID
+            const fund = { id: id, ...fundsData[id] };
+            
+            const dates = Object.keys(fund.history).sort((a,b) => new Date(b) - new Date(a));
+            const price = dates.length ? fund.history[dates[0]] : 0;
+            const change = calculateChange(fund.history);
+            const color = change >= 0 ? 'var(--up-color)' : 'var(--down-color)';
+            
+            document.getElementById('currentFundInfo').innerHTML = `
+                <span class="current-symbol">${fund.name}</span>
+                <span class="current-price" style="color:${color}">${price.toFixed(2)}</span>
+                <span style="color:${color}; font-weight:500; font-size:0.9rem">(${change >= 0 ? '+' : ''}${change.toFixed(2)}%)</span>
+            `;
+
+            renderDetails(fund);
+
+            const assetsBtn = document.createElement('button');
+            assetsBtn.innerText = 'נכסים';
+            assetsBtn.className = 'control-btn';
+            assetsBtn.style.marginTop = '8px';
+            assetsBtn.style.width = '100%';
+            assetsBtn.onclick = () => showAssets(fund);
+            
+            // Remove existing asset button if any
+            const existingBtn = document.getElementById('assetsBtn');
+            if(existingBtn) existingBtn.remove();
+            
+            assetsBtn.id = 'assetsBtn';
+            document.getElementById('detailsContent').appendChild(assetsBtn);
+
+            renderOverlay(fund);
+            renderChart();
+        }
+
+        async function showAssets(fund) {
+            const overlay = document.getElementById('chartOverlay');
+            overlay.classList.remove('hidden');
+            
+            // Check if we already have data to show immediately
+            if (fund.assets && fund.assets.length > 0) {
+                 renderOverlayAssets(fund);
+                 // We can still poll for updates in background if needed, but usually showing cache is fine.
+                 // If user wants to force refresh, we might need a button.
+                 return;
+            }
+
+            let attempts = 0;
+            const maxAttempts = 300; 
+            
+            const renderSpinner = () => {
+                 overlay.innerHTML = `
+                    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px; color:var(--text-primary);">
+                        <div style="border: 3px solid rgba(255,255,255,0.1); border-radius: 50%; border-top: 3px solid var(--accent-color); width: 30px; height: 30px; animation: spin 1s linear infinite; margin-bottom:15px;"></div>
+                        <span>ממתין לנתונים...</span>
+                        <div id="pollingStatus" style="font-size:0.9rem; color:var(--accent-color); margin-top:8px; font-weight:500;">בודק...</div>
+                        <button onclick="stopPolling()" style="margin-top:15px; background:none; border:1px solid var(--border-color); color:var(--text-secondary); padding:5px 15px; cursor:pointer; border-radius:4px;">בטל</button>
+                    </div>
+                    <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+                `;
+            };
+            
+            window.stopPollingFlag = false;
+            window.stopPolling = () => { window.stopPollingFlag = true; overlay.classList.add('hidden'); };
+
+            renderSpinner();
+            const statusEl = document.getElementById('pollingStatus');
+
+            while (attempts < maxAttempts) {
+                if (window.stopPollingFlag) return;
+                
+                if(statusEl) statusEl.innerText = `בודק עדכון... (${attempts})`;
+
+                try {
+                    const response = await fetch('funds_log.json?t=' + new Date().getTime());
+                    const newData = await response.json();
+                    fundsData = newData; 
+                    const freshFund = fundsData[fund.id];
+                    
+                    if (freshFund && freshFund.assets && freshFund.assets.length > 0) {
+                        if(statusEl) statusEl.innerText = "נתונים התקבלו!";
+                        await new Promise(r => setTimeout(r, 500));
+                        renderOverlayAssets(freshFund);
+                        return;
+                    }
+                } catch (e) {
+                    console.error("Polling error:", e);
+                }
+                await new Promise(r => setTimeout(r, 2000));
+                attempts++;
+            }
+        }
+
+        function renderOverlayAssets(fund) {
+            const overlay = document.getElementById('chartOverlay');
+            overlay.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #2A2E39; padding-bottom:8px;">
+                    <span class="overlay-title" style="border:none; margin:0">הרכב נכסים (${fund.assets.length})</span>
+                    <button onclick="document.getElementById('chartOverlay').classList.add('hidden')" style="background:none; border:none; color:#787B86; cursor:pointer; font-size:1.2rem;">&times;</button>
+                </div>
+                <div style="max-height:400px; overflow-y:auto; margin-bottom:10px;">
+                    <table style="width:100%; border-collapse:collapse; font-size:0.85rem;">
+                        <thead>
+                            <tr style="text-align:right; color:var(--text-secondary); border-bottom:1px solid #2A2E39;">
+                                <th style="padding:4px;">שם נכס</th>
+                                <th style="padding:4px; text-align:left;">%</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${fund.assets.map(a => `
+                                <tr style="border-bottom:1px solid #2A2E39;">
+                                    <td style="padding:6px 4px;">${a.name}</td>
+                                    <td style="padding:6px 4px; text-align:left; font-weight:500; direction:ltr;">${a.percentage}%</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+                <div style="text-align:center;">
+                    <button onclick="requestNextPage('${fund.id}')" style="background:#2A2E39; color:var(--text-primary); border:1px solid var(--border-color); padding:6px 15px; border-radius:4px; cursor:pointer; font-size:0.9rem;">
+                       טען עמוד הבא
+                    </button>
+                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:5px;">(יש להריץ את הסקריפט ידנית עבור העמוד הבא)</div>
+                </div>
+            `;
+        }
+        
+        // Send command to server to run scraper
+        function requestNextPage(fundId) {
+             const overlay = document.getElementById('chartOverlay');
+             
+             // Calculate next page based on current assets count (assuming 20 per page)
+             const currentCount = fundsData[fundId]?.assets?.length || 0;
+             const nextPage = Math.floor(currentCount / 20) + 1; // e.g. 0->1, 20->2, 22->2(oops, partial?), actually scraped pages might be inconsistent.
+             // Safer: just ask user or store page? 
+             // Let's guess: If we have 20, we want page 2. If 40, page 3. If 22, we probably already did page 2 partial?
+             // Scraper dedups, so it is safe to re-run page 2. 
+             // Let's use Math.floor(count/20) + 1. 20->2. 37->2. 
+             // Wait, if 37, we did page 2 (got 17). Next is 3. 
+             // So ceil won't work perfectly if last page was full.
+             // If count % 20 === 0, then next is count/20 + 1.
+             // If count % 20 !== 0, then we are likely ON the last page which checks out.
+             // But wait, scraper writes AFTER page done.
+             // Let's try: Next Page = Math.floor(currentCount / 20) + 1.
+             
+             const pageToScrape = Math.floor(currentCount / 20) + 1;
+
+             // Show spinner
+             overlay.innerHTML = `
+                    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px; color:var(--text-primary);">
+                        <div style="border: 3px solid rgba(255,255,255,0.1); border-radius: 50%; border-top: 3px solid var(--accent-color); width: 30px; height: 30px; animation: spin 1s linear infinite; margin-bottom:15px;"></div>
+                        <span>מריץ סקריפט לדף ${pageToScrape}...</span>
+                        <div id="pollingStatus" style="font-size:0.9rem; color:var(--accent-color); margin-top:8px; font-weight:500;">שולח בקשה...</div>
+                        <button onclick="stopPolling()" style="margin-top:15px; background:none; border:1px solid var(--border-color); color:var(--text-secondary); padding:5px 15px; cursor:pointer; border-radius:4px;">בטל</button>
+                    </div>
+                    <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+             `;
+             
+             // Call server API
+             fetch(`/run_scraper?fund_id=${fundId}&page=${pageToScrape}`)
+                .then(r => r.json())
+                .then(data => {
+                    console.log("Server response:", data);
+                    if(data.status === 'started') {
+                        // Now start waiting for the file update
+                        waitForUpdate(fundId);
+                    } else {
+                        alert("Error starting scraper: " + JSON.stringify(data));
+                        stopPolling();
+                    }
+                })
+                .catch(err => {
+                    console.error("API Error", err);
+                    document.getElementById('pollingStatus').innerText = "שגיאה בתקשורת עם השרת"; // Communication error
+                    // Fallback to manual message if server not supporting API (e.g. old server still running)
+                    setTimeout(() => {
+                         overlay.innerHTML += `<div style="color:orange; margin-top:10px;">נראה שהשרת לא תומך בבקשה אוטומטית.<br>נא להריץ ידנית: python server.py</div>`;
+                    }, 1000);
+                });
+        }
+        
+        async function waitForUpdate(fundId) {
+             window.stopPollingFlag = false;
+             window.stopPolling = () => { window.stopPollingFlag = true; document.getElementById('chartOverlay').classList.add('hidden'); };
+             
+             let currentCount = fundsData[fundId]?.assets?.length || 0;
+             let attempts = 0;
+             const statusEl = document.getElementById('pollingStatus');
+             
+             while (attempts < 300) {
+                if (window.stopPollingFlag) return;
+                
+                if(statusEl) statusEl.innerText = `ממתין לנתונים חדשים... (${attempts})`;
+                
+                 try {
+                    const response = await fetch('funds_log.json?t=' + new Date().getTime());
+                    const newData = await response.json();
+                    fundsData = newData; 
+                    const freshFund = fundsData[fundId];
+                    
+                    // Logic: If count increased
+                    if (freshFund && freshFund.assets && freshFund.assets.length > currentCount) {
+                        // Data increased!
+                        renderOverlayAssets(freshFund);
+                        return;
+                    }
+                    // Handle case where count didn't increase but we scanned? (e.g., page empty)
+                    // Hard to detect without status file. Let's assume it catches eventually or user cancels.
+                } catch (e) {
+                    console.error(e);
+                }
+                await new Promise(r => setTimeout(r, 2000));
+                attempts++;
+             }
+        }
+
+        function setChartType(type) {
+            if (isCompareMode) return; // Ignore in compare mode or exit? Let's just switch type and re-render
+            chartType = type;
+            document.querySelectorAll('[data-type]').forEach(b => b.classList.remove('active'));
+            document.querySelector(`[data-type="${type}"]`).classList.add('active');
+            renderChart();
+        }
+
+        function toggleCompareMode() {
+            isCompareMode = !isCompareMode;
+            const btn = document.getElementById('compareBtn');
+            btn.classList.toggle('compare-active', isCompareMode);
+            
+            if (isCompareMode) {
+                 document.querySelectorAll('[data-type]').forEach(b => b.classList.remove('active'));
+                 document.getElementById('currentFundInfo').innerHTML = '<span class="current-symbol">השוואת ביצועים</span>';
+                 
+                 // Clear details in compare mode
+                 document.getElementById('detailsContent').innerHTML = '<div style="text-align:center; color: var(--text-secondary); padding: 10px;">מצב השוואה</div>';
+                 document.getElementById('chartOverlay').classList.add('hidden');
+                 
+                 renderCompareChart();
+            } else {
+                // Return to previous state
+                document.querySelector(`[data-type="${chartType}"]`).classList.add('active');
+                if (currentFundId) selectFund(currentFundId);
+            }
+        }
+
+        // --- Chart Rendering Logic ---
+
+        function getWeekStart(date) {
+            const d = new Date(date);
+            const day = d.getDay(); // 0 = Sunday
+            // Align to Sunday (Start of week in Israel)
+            const diff = d.getDate() - day;
+            return new Date(d.setDate(diff));
+        }
+
+        function calculateChange(history) {
+            const dates = Object.keys(history).sort((a,b) => new Date(b) - new Date(a));
+            if (dates.length < 2) return 0;
+            const current = history[dates[0]];
+            const prev = history[dates[1]]; // Compare with previous available day (Daily Change)
+            return ((current - prev) / prev) * 100;
+        }
+
+        function processCandleData(history) {
+            const sortedDates = Object.keys(history).sort((a,b) => new Date(a) - new Date(b));
+            const weeks = {};
+            
+            sortedDates.forEach(dStr => {
+                 const price = history[dStr];
+                 const weekStart = getWeekStart(new Date(dStr)).toISOString().split('T')[0];
+                 
+                 if (!weeks[weekStart]) {
+                     weeks[weekStart] = { 
+                         x: new Date(weekStart).getTime(), 
+                         o: price, 
+                         h: price, 
+                         l: price, 
+                         c: price 
+                     };
+                 }
+                 
+                 const w = weeks[weekStart];
+                 w.h = Math.max(w.h, price);
+                 w.l = Math.min(w.l, price);
+                 w.c = price; // Since sorted by date ascending, last update is Close
+            });
+            
+            return Object.values(weeks).sort((a,b) => a.x - b.x);
+        }
+
+        function renderChart() {
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            if (chart) chart.destroy();
+
+            const fund = fundsData[currentFundId];
+            if (!fund) return;
+
+            const commonOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { mode: 'index', intersect: false }
+                },
+                scales: {
+                    x: { 
+                        type: 'time', 
+                        time: { unit: chartType === 'candle' ? 'week' : 'day' },
+                        grid: { color: '#2A2E39' },
+                        ticks: { color: '#787B86' }
+                    },
+                    y: {
+                        position: 'right', // TradingView style
+                        grid: { color: '#2A2E39' },
+                        ticks: { color: '#787B86' }
+                    }
+                },
+                interaction: { mode: 'nearest', axis: 'x', intersect: false }
+            };
+
+            if (chartType === 'candle') {
+                const data = processCandleData(fund.history);
+                chart = new Chart(ctx, {
+                    type: 'candlestick',
+                    data: {
+                        datasets: [{
+                            label: fund.name,
+                            data: data,
+                            color: { up: '#089981', down: '#F23645', unchanged: '#787B86' },
+                            borderColor: { up: '#089981', down: '#F23645', unchanged: '#787B86' }
+                        }]
+                    },
+                    options: commonOptions
+                });
+            } else {
+                const data = Object.entries(fund.history)
+                    .sort((a,b) => new Date(a[0]) - new Date(b[0]))
+                    .map(([d, p]) => ({ x: new Date(d).getTime(), y: p }));
+                
+                chart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        datasets: [{
+                            label: fund.name,
+                            data: data,
+                            borderColor: '#2962FF',
+                            backgroundColor: (context) => {
+                                const ctx = context.chart.ctx;
+                                const gradient = ctx.createLinearGradient(0, 0, 0, ctx.canvas.height);
+                                gradient.addColorStop(0, 'rgba(41, 98, 255, 0.4)');
+                                gradient.addColorStop(1, 'rgba(41, 98, 255, 0)');
+                                return gradient;
+                            },
+                            borderWidth: 2,
+                            fill: true,
+                            pointRadius: 0,
+                            pointHoverRadius: 4
+                        }]
+                    },
+                    options: commonOptions
+                });
+            }
+        }
+
+        function renderCompareChart() {
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            if (chart) chart.destroy();
+
+            const datasets = Object.keys(fundsData)
+                .filter(k => k !== 'last_updated')
+                .map((id, index) => {
+                    const sorted = Object.entries(fundsData[id].history)
+                        .sort((a,b) => new Date(a[0]) - new Date(b[0]));
+                    if (!sorted.length) return null;
+                    
+                    const base = sorted[0][1];
+                    const data = sorted.map(([d, p]) => ({
+                        x: new Date(d).getTime(),
+                        y: ((p - base) / base) * 100
+                    }));
+
+                    return {
+                        label: fundsData[id].name,
+                        data: data,
+                        borderColor: FUND_COLORS[index % FUND_COLORS.length],
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        tension: 0.2
+                    };
+                }).filter(d => d);
+
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: { datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { color: '#D1D4DC' }, position: 'top' },
+                        tooltip: { 
+                            mode: 'index', 
+                            intersect: false,
+                            callbacks: { label: c => ` ${c.dataset.label}: ${c.raw.y.toFixed(2)}%` }
+                        }
+                    },
+                    scales: {
+                        x: { 
+                            type: 'time', 
+                            grid: { color: '#2A2E39' },
+                            ticks: { color: '#787B86' } 
+                        },
+                        y: {
+                            position: 'right',
+                            grid: { color: '#2A2E39' },
+                            ticks: { 
+                                color: '#787B86',
+                                callback: v => v + '%'
+                            }
+                        }
+                    },
+                    interaction: { mode: 'nearest', axis: 'x', intersect: false }
+                }
+            });
+        }
+
+        // --- Fund Management Logic ---
+
+        let fundsConfig = [];
+
+        async function loadFundsConfig() {
+            try {
+                const res = await fetch('/api/funds');
+                fundsConfig = await res.json();
+                renderSettingsList();
+            } catch (e) {
+                console.error("Error loading funds config:", e);
+            }
+        }
+
+        function toggleSettingsModal() {
+            const modal = document.getElementById('settingsModal');
+            modal.classList.toggle('hidden');
+            if (!modal.classList.contains('hidden')) {
+                loadFundsConfig();
+            }
+        }
+
+        function renderSettingsList() {
+            const list = document.getElementById('settingsList');
+            list.innerHTML = '';
+            
+            const activeFunds = fundsConfig.filter(f => f.isActive);
+            const inactiveFunds = fundsConfig.filter(f => !f.isActive);
+            
+            // Active Section
+            const activeHeader = document.createElement('div');
+            activeHeader.className = 'settings-section-header';
+            activeHeader.innerText = `פעילים (${activeFunds.length})`;
+            list.appendChild(activeHeader);
+            
+            activeFunds.forEach(fund => list.appendChild(createSettingsItem(fund)));
+            
+            // History Section
+            const historyHeader = document.createElement('div');
+            historyHeader.className = 'settings-section-header';
+            historyHeader.innerText = `היסטוריה (לא פעילים) (${inactiveFunds.length})`;
+            historyHeader.style.marginTop = '20px';
+            list.appendChild(historyHeader);
+            
+            inactiveFunds.forEach(fund => list.appendChild(createSettingsItem(fund)));
+        }
+
+        function createSettingsItem(fund) {
+            const item = document.createElement('div');
+            item.className = 'settings-item';
+            item.innerHTML = `
+                <div class="settings-info" onclick="selectFund('${fund.id}')" style="cursor: pointer;">
+                    <span class="settings-id">${fund.id}</span>
+                    <span class="settings-name">${fund.name || 'Unknown'}</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" ${fund.isActive ? 'checked' : ''} onchange="toggleFundActive('${fund.id}', this.checked, this)">
+                    <span class="slider round"></span>
+                </label>
+            `;
+            return item;
+        }
+
+        async function addNewFund() {
+            const input = document.getElementById('newFundId');
+            const btn = document.getElementById('addFundBtn');
+            const id = input.value.trim();
+            if (!id) return;
+            
+            // UI Loading State
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner"></span>';
+            input.disabled = true;
+            
+            try {
+                // 1. Add to DB
+                const addRes = await fetch('/api/funds/add', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: id })
+                });
+                
+                if (!addRes.ok) throw new Error('Failed to add fund');
+                
+                const addData = await addRes.json();
+                
+                if (addData.existed) {
+                    alert("הקרן כבר קיימת במערכת. מבצע רענון נתונים...");
+                }
+                
+                // 2. Refresh Config to show in list immediately (even if no data yet)
+                await loadFundsConfig();
+                
+                // 3. Trigger Data Update (Scrape)
+                // Show status? "Fetching data..."
+                btn.innerText = 'טוען...';
+                
+                const updateRes = await fetch('/api/funds/update_data', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: id })
+                });
+                
+                if (updateRes.ok) {
+                    // 4. Reload everything
+                    // Reload JSON data
+                    const response = await fetch('funds_log.json?t=' + new Date().getTime());
+                    fundsData = await response.json();
+                    
+                    // Reload Config (to get name if updated)
+                    await loadFundsConfig();
+                    
+                    // Re-render Main List
+                    renderFundList();
+                    
+                    // Select the new fund
+                    selectFund(id);
+                    
+                    input.value = '';
+                    alert('Fund added and data updated successfully!');
+                } else {
+                    alert('Fund added, but failed to fetch initial data. Please try again later.');
+                }
+
+            } catch (e) {
+                console.error(e);
+                alert('Error adding fund: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'הוסף';
+                input.disabled = false;
+                input.focus();
+            }
+        }
+
+        async function toggleFundActive(id, isActive, checkbox) {
+            // Find the slider/label to show loading state if needed
+            const label = checkbox.parentElement;
+            
+            try {
+                // Disable while processing
+                checkbox.disabled = true;
+                
+                // 1. Call Toggle API
+                const res = await fetch('/api/funds/toggle', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: id, isActive: isActive })
+                });
+                
+                if (!res.ok) throw new Error("Toggle failed");
+
+                // Update local config immediately for UI responsiveness
+                const fund = fundsConfig.find(f => f.id === id);
+                if (fund) fund.isActive = isActive;
+
+                // 2. If Activating, fetch new data
+                if (isActive) {
+                    // Show loading indication on the item
+                    label.classList.add('loading-switch');
+                    
+                    const updateRes = await fetch('/api/funds/update_data', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: id })
+                    });
+                    
+                    if (updateRes.ok) {
+                        // Reload data from file
+                        const response = await fetch('funds_log.json?t=' + new Date().getTime());
+                        fundsData = await response.json();
+                    }
+                    
+                    label.classList.remove('loading-switch');
+                }
+                
+                // 3. Re-render
+                renderSettingsList();
+                renderFundList();
+                
+            } catch (e) {
+                console.error(e);
+                alert("Error updating fund status");
+                checkbox.checked = !isActive; // Revert
+            } finally {
+                if(checkbox) checkbox.disabled = false;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>ניהול קרנות</h2>
+                <button class="close-btn" onclick="toggleSettingsModal()">&times;</button>
+            </div>
+            
+            <div class="add-fund-section">
+                <input type="text" id="newFundId" placeholder="הכנס מספר קרן" style="flex:1; padding:8px; background:#131722; border:1px solid #2A2E39; color:#D1D4DC; border-radius:4px;">
+                <button id="addFundBtn" onclick="addNewFund()" style="background:var(--accent-color); color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer;">הוסף</button>
+            </div>
+            
+            <div id="settingsList" class="settings-list">
+                <!-- Settings items injected here -->
+            </div>
+        </div>
+    </div>
+
+    <style>
+        /* Modal Styles */
+        .modal {
+            position: fixed; z-index: 100; left: 0; top: 0; width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center;
+            backdrop-filter: blur(2px);
+        }
+        .modal-content {
+            background-color: var(--panel-color); border: 1px solid var(--border-color);
+            width: 400px; max-width: 90%; max-height: 80vh; display: flex; flex-direction: column;
+            border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        }
+        .modal-header {
+            padding: 16px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;
+        }
+        .modal-header h2 { font-size: 1.1rem; margin: 0; color: #fff; }
+        .close-btn { background: none; border: none; color: var(--text-secondary); font-size: 1.5rem; cursor: pointer; }
+        .close-btn:hover { color: #fff; }
+        
+        .add-fund-section { padding: 16px; display: flex; gap: 8px; border-bottom: 1px solid var(--border-color); }
+        
+        .settings-list { padding: 16px; overflow-y: auto; flex: 1; }
+        .settings-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 0; border-bottom: 1px solid #2A2E39;
+        }
+        .settings-item:last-child { border-bottom: none; }
+        .settings-info { display: flex; flex-direction: column; }
+        .settings-id { font-weight: 600; color: #fff; }
+        .settings-name { font-size: 0.85rem; color: var(--text-secondary); }
+        
+        /* Toggle Switch */
+        .switch { position: relative; display: inline-block; width: 40px; height: 20px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #2A2E39; transition: .4s; border-radius: 20px;
+        }
+        .slider:before {
+            position: absolute; content: ""; height: 16px; width: 16px; left: 2px; bottom: 2px;
+            background-color: white; transition: .4s; border-radius: 50%;
+        }
+        input:checked + .slider { background-color: var(--accent-color); }
+        input:checked + .slider:before { transform: translateX(20px); }
+    </style>
+</body>
+</html>

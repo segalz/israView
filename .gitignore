@@ -1,0 +1,15 @@
+# Python temporary files
+__pycache__/
+*.py[cod]
+
+# Database
+*.db
+*.sqlite3
+
+# Logs
+*.log
+funds_log.json
+
+# Virtual Environment (just in case)
+.venv/
+env/

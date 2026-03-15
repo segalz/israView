@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git clone:*)",
+      "Bash(mv /tmp/israView-temp/* /tmp/israView-temp/.* /Users/zvisegal/devlope/israView/)",
+      "Bash(rm -rf /tmp/israView-temp)",
+      "WebFetch(domain:market.tase.co.il)",
+      "WebFetch(domain:api.tase.co.il)",
+      "WebFetch(domain:maya.tase.co.il)",
+      "WebSearch",
+      "WebFetch(domain:openapi.tase.co.il)",
+      "WebFetch(domain:content.tase.co.il)",
+      "WebFetch(domain:www.hasolidit.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(python3 -c \":*)",
+      "Bash(pip3 install:*)",
+      "Bash(python3 -c \"import server; print\\(''Server module loads OK''\\)\")",
+      "Bash(python3 funderGetData.py 5141759)",
+      "Bash(python3 funderGetData.py 1146422)",
+      "Bash(python3 funderGetData.py 5141759 1146422)",
+      "Bash(sqlite3 /Users/zvisegal/devlope/israView/portfolio_history.db \"SELECT * FROM funds_config;\")",
+      "Bash(python3:*)",
+      "Bash(xargs kill:*)",
+      "Bash(curl -s 'http://localhost:8000/api/tase/search?q=gold')",
+      "Bash(curl -s -X POST 'http://localhost:8000/api/funds/add' -H 'Content-Type: application/json' -d '{\"\"id\"\":\"\"5100961\"\",\"\"name\"\":\"\"מיטב 5D זהב\"\"}')",
+      "Bash(curl -s 'http://localhost:8000/api/fund/assets?id=1146422')",
+      "Bash(curl -s 'http://localhost:8000/api/fund/assets?id=5141759')",
+      "Bash(curl -s 'http://localhost:8000/' -o /dev/null -w '%{http_code}')",
+      "Bash(curl -s 'http://localhost:8000/api/live-prices')",
+      "Bash(curl -s 'http://localhost:8000/api/watchlists')",
+      "Bash(curl -s 'http://localhost:8000/api/watchlists?id=1')",
+      "Bash(curl -s -X POST 'http://localhost:8000/api/watchlists/create' -H 'Content-Type: application/json' -d '{\"\"\"\"name\"\"\"\":\"\"\"\"זהב\"\"\"\"}')"
+    ]
+  }
+}

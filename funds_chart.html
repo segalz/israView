@@ -7,6 +7,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@2.2.1/dist/chartjs-plugin-annotation.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -79,6 +80,15 @@
         .fund-name { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
         .fund-change { font-weight: 500; }
         
+        /* Live price indicators */
+        .live-price-row { display: flex; align-items: center; gap: 5px; margin: 2px 0; font-size: 0.8rem; }
+        .live-price-value { font-weight: 500; color: var(--text-primary); }
+        .live-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+        .live-dot.live-active { background: var(--up-color); box-shadow: 0 0 6px var(--up-color); animation: pulse-live 1.5s infinite; }
+        .live-dot.live-closed { background: #F0B90B; }
+        .live-dot.live-none { background: #555; }
+        @keyframes pulse-live { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
         .text-up { color: var(--up-color); }
         .text-down { color: var(--down-color); }
 
@@ -167,6 +177,10 @@
         .control-btn:hover { color: var(--text-primary); background: var(--hover-color); }
         .control-btn.active { color: var(--accent-color); background: #2962ff1a; }
         .control-btn.compare-active { color: #fff; background: var(--accent-color); }
+        .timeframe-btn { min-width: 32px; text-align: center; font-weight: 600; letter-spacing: 0.5px; }
+        .controls-separator { color: #2A2E39; margin: 0 4px; user-select: none; }
+        .draw-btn.draw-active { color: #fff; background: #F23645; }
+        .chart-container.drawing-mode canvas { cursor: crosshair !important; }
 
         /* Chart Area */
         .chart-container {
@@ -242,11 +256,22 @@
             </div>
             
             <div class="chart-controls">
-                <button class="control-btn" data-type="daily" onclick="setChartType('daily')">קווי יומי</button>
-                <button class="control-btn active" data-type="candle" onclick="setChartType('candle')">נרות שבועי</button>
+                <button class="control-btn timeframe-btn" data-type="1MIN" onclick="setChartType('1min')" title="דקה">1MIN</button>
+                <button class="control-btn timeframe-btn" data-type="15" onclick="setChartType('15min')" title="15 דקות">15</button>
+                <button class="control-btn timeframe-btn" data-type="H" onclick="setChartType('hourly')" title="שעתי">H</button>
+                <button class="control-btn timeframe-btn" data-type="D" onclick="setChartType('daily')" title="יומי">D</button>
+                <button class="control-btn timeframe-btn active" data-type="W" onclick="setChartType('weekly')" title="שבועי">W</button>
+                <span class="controls-separator">|</span>
+                <button class="control-btn chart-style-btn active" data-style="line" onclick="setChartStyle('line')" title="גרף קווי">📈</button>
+                <button class="control-btn chart-style-btn" data-style="candle" onclick="setChartStyle('candle')" title="נרות">🕯️</button>
+                <span class="controls-separator">|</span>
+                <button class="control-btn" id="compareBtn" onclick="toggleCompareMode()" title="השוואה">📊</button>
+                <span class="controls-separator">|</span>
+                <button class="control-btn draw-btn" id="drawLineBtn" onclick="setDrawMode('line')" title="קו בין שתי נקודות">╱</button>
+                <button class="control-btn draw-btn" id="drawVLineBtn" onclick="setDrawMode('vline')" title="קו אנכי">│</button>
+                <button class="control-btn draw-btn" id="drawHLineBtn" onclick="setDrawMode('hline')" title="קו אופקי">─</button>
+                <button class="control-btn" onclick="clearAllDrawings()" title="מחק את כל הציורים" style="color:#F23645;">🗑️</button>
             </div>
-
-            <button class="control-btn" id="compareBtn" onclick="toggleCompareMode()">📊 השוואה</button>
         </header>
 
         <div class="chart-container">
@@ -259,13 +284,15 @@
     </div>
 
     <aside class="sidebar">
-        <div class="sidebar-header">
-            <span>רשימת קרנות</span>
-            <div style="display:flex; align-items:center; gap:10px;">
-                <span style="font-size: 0.8em; color: var(--text-secondary);" id="lastUpdateDate"></span>
-                <button onclick="toggleSettingsModal()" style="background:var(--accent-color); border:none; color:white; cursor:pointer; font-size:0.8rem; padding:4px 10px; border-radius:4px; display:flex; align-items:center; gap:5px; font-weight:500;">
-                    <span>ניהול</span> ⚙️
-                </button>
+        <div class="sidebar-header" style="flex-direction:column; gap:8px; padding:10px 12px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
+                <select id="watchlistSelector" onchange="switchWatchlist(this.value)" style="background:#1E222D; color:var(--text-primary); border:1px solid #2A2E39; padding:5px 8px; border-radius:4px; font-size:0.85rem; flex:1; cursor:pointer;">
+                </select>
+                <span style="font-size: 0.7em; color: var(--text-secondary); margin-right:8px;" id="lastUpdateDate"></span>
+            </div>
+            <div style="display:flex; gap:6px; width:100%;">
+                <button onclick="toggleListManager()" style="flex:1; background:#1E222D; border:1px solid #2A2E39; color:var(--text-primary); cursor:pointer; padding:5px; border-radius:4px; font-size:0.8rem;">📋 ניהול רשימות</button>
+                <button onclick="toggleSettingsModal()" style="flex:1; background:var(--accent-color); border:none; color:white; cursor:pointer; padding:5px; border-radius:4px; font-size:0.8rem; font-weight:500;">⚙️ ניהול קרנות</button>
             </div>
         </div>
         <div class="fund-list" id="fundList">
@@ -285,9 +312,19 @@
     <script>
         let fundsData = null;
         let chart = null;
-        let currentFundId = null;
-        let chartType = 'candle'; // 'candle' or 'daily'
-        let isCompareMode = false;
+        // Restore saved state
+        const _savedState = JSON.parse(localStorage.getItem('israview_state') || '{}');
+        let currentFundId = _savedState.fundId || null;
+        let chartType = _savedState.chartType || 'weekly';
+        let chartStyle = _savedState.chartStyle || 'line';
+        let isCompareMode = false; // always start not in compare mode
+        let compareFundIds = new Set();
+        let livePrices = {}; // { fundId: { live, price, change, ... } }
+        let watchlists = [];
+        let currentWatchlistId = _savedState.watchlistId || 1;
+        let watchlistFundIds = new Set();
+        let liveInterval = null;
+        let intradayData = {}; // { fundId: [ { time, price }, ... ] } - collected from live polling
 
         const FUND_COLORS = [
             '#2962FF', '#E91E63', '#9C27B0', '#00E676', 
@@ -298,23 +335,171 @@
             try {
                 const response = await fetch('funds_log.json?t=' + new Date().getTime());
                 fundsData = await response.json();
-                
-                // Load config first
+
+                // Load watchlists and config
+                await loadWatchlists();
                 await loadFundsConfig();
-                
+                await loadWatchlistFunds(currentWatchlistId);
+
                 // Initialize Sidebar
+                renderWatchlistSelector();
                 renderFundList();
-                
-                // Select first fund
-                const firstId = Object.keys(fundsData).find(k => k !== 'last_updated');
-                if (firstId) selectFund(firstId);
+
+                // Load saved drawings BEFORE rendering chart
+                loadDrawings();
+
+                // Restore saved chart type & style buttons
+                const typeMap = {'1min':'1MIN', '15min':'15', 'hourly':'H', 'daily':'D', 'weekly':'W'};
+                document.querySelectorAll('.timeframe-btn').forEach(b => b.classList.remove('active'));
+                document.querySelector(`[data-type="${typeMap[chartType] || 'W'}"]`)?.classList.add('active');
+                document.querySelectorAll('.chart-style-btn').forEach(b => b.classList.remove('active'));
+                document.querySelector(`[data-style="${chartStyle}"]`)?.classList.add('active');
+
+                // Restore saved fund or select first
+                if (currentFundId && fundsData[currentFundId]) {
+                    selectFund(currentFundId);
+                } else {
+                    const firstId = [...watchlistFundIds].find(id => fundsData[id]);
+                    if (firstId) selectFund(firstId);
+                }
 
                 document.getElementById('loading').classList.add('hidden');
                 document.getElementById('lastUpdateDate').innerText = fundsData.last_updated?.split(' ')[0] || '';
 
+                // Start live prices polling
+                fetchLivePrices();
+                startLivePolling();
+
             } catch (e) {
                 console.error(e);
                 document.getElementById('loading').innerText = 'שגיאה בטעינת הנתונים';
+            }
+        }
+
+        async function fetchLivePrices() {
+            try {
+                // Fetch live prices and server-side intraday data in parallel
+                const [liveResp, intradayResp] = await Promise.all([
+                    fetch('/api/live-prices?t=' + Date.now()),
+                    fetch('/api/intraday?t=' + Date.now())
+                ]);
+
+                if (liveResp.ok) {
+                    livePrices = await liveResp.json();
+                    updateLiveDisplay();
+                }
+
+                if (intradayResp.ok) {
+                    const serverIntraday = await intradayResp.json();
+                    // Convert server format {fid: [{t, p},...]} to client format
+                    for (const [fid, points] of Object.entries(serverIntraday)) {
+                        intradayData[fid] = points.map(pt => ({ time: pt.t, price: pt.p }));
+                    }
+                }
+
+                // Update intraday chart if active
+                if (chartType === 'intraday') renderChart();
+
+            } catch(e) {
+                console.error('Live prices error:', e);
+            }
+        }
+
+        function startLivePolling() {
+            if (liveInterval) clearInterval(liveInterval);
+            // Poll every 30 seconds
+            liveInterval = setInterval(fetchLivePrices, 30000);
+        }
+
+        function updateLiveDisplay() {
+            // Update fund list items with live price indicator
+            document.querySelectorAll('.fund-item').forEach(item => {
+                const id = item.dataset.id;
+                const lp = livePrices[id];
+
+                // Remove existing live indicator
+                item.querySelector('.live-price-row')?.remove();
+
+                if (lp && lp.price != null) {
+                    const liveRow = document.createElement('div');
+                    liveRow.className = 'live-price-row';
+
+                    if (lp.live) {
+                        // Live trading
+                        const changeColor = lp.change >= 0 ? 'var(--up-color)' : 'var(--down-color)';
+                        const sign = lp.change >= 0 ? '+' : '';
+                        liveRow.innerHTML = `
+                            <span class="live-dot live-active"></span>
+                            <span class="live-price-value">${lp.price.toFixed(2)}</span>
+                            <span style="color:${changeColor}; font-size:0.75rem;">${sign}${lp.change}%</span>
+                        `;
+                    } else {
+                        // Market closed, show last traded price if different from base
+                        if (lp.change != null) {
+                            const changeColor = lp.change >= 0 ? 'var(--up-color)' : 'var(--down-color)';
+                            const sign = lp.change >= 0 ? '+' : '';
+                            liveRow.innerHTML = `
+                                <span class="live-dot live-closed"></span>
+                                <span class="live-price-value" style="color:var(--text-secondary)">${lp.price.toFixed(2)}</span>
+                                <span style="color:${changeColor}; font-size:0.75rem;">${sign}${lp.change}%</span>
+                            `;
+                        }
+                    }
+
+                    // Insert after the top row (before bottom row)
+                    const bottomRow = item.querySelector('.fund-row-bottom');
+                    if (bottomRow && liveRow.innerHTML) {
+                        item.insertBefore(liveRow, bottomRow);
+                    }
+                } else {
+                    // No live data - show "no live" indicator
+                    const noLive = document.createElement('div');
+                    noLive.className = 'live-price-row';
+                    noLive.innerHTML = '<span class="live-dot live-none"></span><span style="font-size:0.7rem; color:#555;">ללא מחיר חי</span>';
+                    const bottomRow = item.querySelector('.fund-row-bottom');
+                    if (bottomRow) item.insertBefore(noLive, bottomRow);
+                }
+            });
+
+            // Update header if current fund has live data
+            if (currentFundId && livePrices[currentFundId]) {
+                updateHeaderLive(currentFundId);
+            }
+        }
+
+        function updateHeaderLive(fundId) {
+            const lp = livePrices[fundId];
+            const headerEl = document.getElementById('currentFundInfo');
+            if (!headerEl || !lp) return;
+
+            // Remove existing live header
+            document.getElementById('liveHeaderRow')?.remove();
+
+            if (lp.price != null) {
+                const row = document.createElement('div');
+                row.id = 'liveHeaderRow';
+                row.style.cssText = 'display:flex; align-items:center; gap:8px; margin-top:4px;';
+
+                if (lp.live) {
+                    const changeColor = lp.change >= 0 ? 'var(--up-color)' : 'var(--down-color)';
+                    const sign = lp.change >= 0 ? '+' : '';
+                    row.innerHTML = `
+                        <span class="live-dot live-active"></span>
+                        <span style="font-size:1.1rem; font-weight:600; color:var(--text-primary)">${lp.price.toFixed(2)}</span>
+                        <span style="color:${changeColor}; font-weight:500">${sign}${lp.change}%</span>
+                        <span style="color:var(--text-secondary); font-size:0.75rem;">LIVE</span>
+                    `;
+                } else if (lp.change != null) {
+                    const changeColor = lp.change >= 0 ? 'var(--up-color)' : 'var(--down-color)';
+                    const sign = lp.change >= 0 ? '+' : '';
+                    row.innerHTML = `
+                        <span class="live-dot live-closed"></span>
+                        <span style="font-size:0.9rem; color:var(--text-secondary)">${lp.price.toFixed(2)}</span>
+                        <span style="color:${changeColor}; font-size:0.85rem;">${sign}${lp.change}%</span>
+                        <span style="color:#555; font-size:0.7rem;">שוק סגור</span>
+                    `;
+                }
+                headerEl.appendChild(row);
             }
         }
 
@@ -324,20 +509,26 @@
             const list = document.getElementById('fundList');
             list.innerHTML = '';
             
-            // Filter by active status if config is loaded
-            const activeIds = new Set(fundsConfig.filter(f => f.isActive).map(f => f.id));
-            
+            // Filter by watchlist membership (only show funds in current watchlist)
             const funds = Object.entries(fundsData)
                 .filter(([k]) => k !== 'last_updated')
-                .filter(([id]) => fundsConfig.length === 0 || activeIds.has(id)) // Show all if config not loaded yet, or only active
+                .filter(([id]) => watchlistFundIds.has(id))
                 .map(([id, data]) => {
                     const history = data.history || {};
                     const dates = Object.keys(history).sort((a,b) => new Date(b) - new Date(a));
                     const currentPrice = dates.length ? history[dates[0]] : 0;
-                    const change = calculateChange(history);
+                    // Use daily_change from API if available, otherwise calculate from history
+                    const change = (data.details && data.details.daily_change != null)
+                        ? data.details.daily_change
+                        : calculateChange(history);
                     return { id, ...data, currentPrice, change };
                 })
                 .sort((a,b) => b.change - a.change); // Rank by performance
+
+            if (funds.length === 0) {
+                list.innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-secondary); font-size:0.85rem;">הרשימה ריקה<br><span style="font-size:0.75rem;">לחץ ⚙️ כדי להוסיף קרנות</span></div>';
+                return;
+            }
 
             funds.forEach(fund => {
                 const item = document.createElement('div');
@@ -377,10 +568,11 @@
                 return `<span style="color:${color}">${sign}${val}%</span>`;
             };
 
-            container.innerHTML = `
+            // Build details rows - unified field names from API
+            let rows = `
                 <div class="detail-row">
                     <span class="detail-label">יומי</span>
-                    <span class="detail-value">${formatPct(d.yield_1day)}</span>
+                    <span class="detail-value">${formatPct(d.daily_change)}</span>
                 </div>
                 <div class="detail-row">
                     <span class="detail-label">מתחילת החודש</span>
@@ -396,9 +588,41 @@
                 </div>
                 <div class="detail-row">
                     <span class="detail-label">סטיית תקן</span>
-                    <span class="detail-value">${d.std_dev !== undefined ? d.std_dev : '-'}</span>
+                    <span class="detail-value">${d.std_dev != null ? d.std_dev : '-'}</span>
                 </div>
             `;
+
+            // Extra info based on fund type
+            if (d.manage_fee != null) {
+                rows += `
+                <div class="detail-row">
+                    <span class="detail-label">דמי ניהול</span>
+                    <span class="detail-value">${d.manage_fee}%</span>
+                </div>`;
+            }
+            if (d.trustee_fee != null && d.trustee_fee > 0) {
+                rows += `
+                <div class="detail-row">
+                    <span class="detail-label">דמי נאמנות</span>
+                    <span class="detail-value">${d.trustee_fee}%</span>
+                </div>`;
+            }
+            if (d.market_value) {
+                rows += `
+                <div class="detail-row">
+                    <span class="detail-label">שווי שוק (אלפי ₪)</span>
+                    <span class="detail-value">${Number(d.market_value).toLocaleString()}</span>
+                </div>`;
+            }
+            if (d.asset_value) {
+                rows += `
+                <div class="detail-row">
+                    <span class="detail-label">שווי נכסים (מ׳ ₪)</span>
+                    <span class="detail-value">${d.asset_value}</span>
+                </div>`;
+            }
+
+            container.innerHTML = rows;
         }
 
         function renderOverlay(fund) {
@@ -414,7 +638,9 @@
                 return `${val}%`;
             };
 
-            overlay.innerHTML = `
+            let rows = '';
+            if (d.fund_type === 'mutual_fund') {
+                rows = `
                 <div class="overlay-title">נתוני קרן (Maya)</div>
                 <div class="overlay-row">
                     <span class="overlay-label">דמי ניהול</span>
@@ -431,8 +657,20 @@
                 <div class="overlay-row">
                     <span class="overlay-label">שיעור הוספה</span>
                     <span class="overlay-value">${formatPct(d.load_fee)}</span>
+                </div>`;
+            } else {
+                rows = `
+                <div class="overlay-title">נתוני נייר (Maya)</div>
+                <div class="overlay-row">
+                    <span class="overlay-label">סימול</span>
+                    <span class="overlay-value">${d.symbol || '-'}</span>
                 </div>
-            `;
+                <div class="overlay-row">
+                    <span class="overlay-label">שווי שוק (אלפי ₪)</span>
+                    <span class="overlay-value">${d.market_value ? Number(d.market_value).toLocaleString() : '-'}</span>
+                </div>`;
+            }
+            overlay.innerHTML = rows;
             overlay.classList.remove('hidden');
         }
 
@@ -450,7 +688,10 @@
             
             const dates = Object.keys(fund.history).sort((a,b) => new Date(b) - new Date(a));
             const price = dates.length ? fund.history[dates[0]] : 0;
-            const change = calculateChange(fund.history);
+            // Use daily_change from API if available, otherwise calculate from history
+            const change = (fund.details && fund.details.daily_change != null)
+                ? fund.details.daily_change
+                : calculateChange(fund.history);
             const color = change >= 0 ? 'var(--up-color)' : 'var(--down-color)';
             
             document.getElementById('currentFundInfo').innerHTML = `
@@ -460,6 +701,11 @@
             `;
 
             renderDetails(fund);
+
+            // Show live price in header
+            if (livePrices[id]) {
+                updateHeaderLive(id);
+            }
 
             const assetsBtn = document.createElement('button');
             assetsBtn.innerText = 'נכסים';
@@ -477,216 +723,235 @@
 
             renderOverlay(fund);
             renderChart();
+            saveState();
         }
 
         async function showAssets(fund) {
             const overlay = document.getElementById('chartOverlay');
             overlay.classList.remove('hidden');
-            
-            // Check if we already have data to show immediately
-            if (fund.assets && fund.assets.length > 0) {
-                 renderOverlayAssets(fund);
-                 // We can still poll for updates in background if needed, but usually showing cache is fine.
-                 // If user wants to force refresh, we might need a button.
-                 return;
-            }
 
-            let attempts = 0;
-            const maxAttempts = 300; 
-            
-            const renderSpinner = () => {
-                 overlay.innerHTML = `
-                    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px; color:var(--text-primary);">
-                        <div style="border: 3px solid rgba(255,255,255,0.1); border-radius: 50%; border-top: 3px solid var(--accent-color); width: 30px; height: 30px; animation: spin 1s linear infinite; margin-bottom:15px;"></div>
-                        <span>ממתין לנתונים...</span>
-                        <div id="pollingStatus" style="font-size:0.9rem; color:var(--accent-color); margin-top:8px; font-weight:500;">בודק...</div>
-                        <button onclick="stopPolling()" style="margin-top:15px; background:none; border:1px solid var(--border-color); color:var(--text-secondary); padding:5px 15px; cursor:pointer; border-radius:4px;">בטל</button>
+            // Show loading spinner
+            overlay.innerHTML = `
+                <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px; color:var(--text-primary);">
+                    <div style="border: 3px solid rgba(255,255,255,0.1); border-radius: 50%; border-top: 3px solid var(--accent-color); width: 30px; height: 30px; animation: spin 1s linear infinite; margin-bottom:15px;"></div>
+                    <span>טוען הרכב נכסים...</span>
+                </div>
+                <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+            `;
+
+            try {
+                const resp = await fetch(`/api/fund/assets?id=${fund.id}`);
+                if (!resp.ok) throw new Error(`API error: ${resp.status}`);
+                const data = await resp.json();
+
+                if (data.error) throw new Error(data.error);
+
+                renderOverlayAssets(data);
+            } catch (e) {
+                console.error("Assets error:", e);
+                overlay.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #2A2E39; padding-bottom:8px;">
+                        <span class="overlay-title" style="border:none; margin:0">הרכב נכסים</span>
+                        <button onclick="document.getElementById('chartOverlay').classList.add('hidden')" style="background:none; border:none; color:#787B86; cursor:pointer; font-size:1.2rem;">&times;</button>
                     </div>
-                    <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+                    <div style="padding:20px; text-align:center; color:var(--text-secondary);">
+                        לא נמצאו נתוני נכסים עבור קרן זו
+                    </div>
                 `;
-            };
-            
-            window.stopPollingFlag = false;
-            window.stopPolling = () => { window.stopPollingFlag = true; overlay.classList.add('hidden'); };
-
-            renderSpinner();
-            const statusEl = document.getElementById('pollingStatus');
-
-            while (attempts < maxAttempts) {
-                if (window.stopPollingFlag) return;
-                
-                if(statusEl) statusEl.innerText = `בודק עדכון... (${attempts})`;
-
-                try {
-                    const response = await fetch('funds_log.json?t=' + new Date().getTime());
-                    const newData = await response.json();
-                    fundsData = newData; 
-                    const freshFund = fundsData[fund.id];
-                    
-                    if (freshFund && freshFund.assets && freshFund.assets.length > 0) {
-                        if(statusEl) statusEl.innerText = "נתונים התקבלו!";
-                        await new Promise(r => setTimeout(r, 500));
-                        renderOverlayAssets(freshFund);
-                        return;
-                    }
-                } catch (e) {
-                    console.error("Polling error:", e);
-                }
-                await new Promise(r => setTimeout(r, 2000));
-                attempts++;
             }
         }
 
-        function renderOverlayAssets(fund) {
+        let assetsCurrentPage = 0;
+        let assetsPageSize = 10;
+        let assetsData = null;
+
+        function renderOverlayAssets(data) {
+            assetsData = data;
+            assetsCurrentPage = 0;
+            renderAssetsPage();
+        }
+
+        function renderAssetsPage() {
             const overlay = document.getElementById('chartOverlay');
+            const data = assetsData;
+            const assets = data.assets || [];
+            const exposure = data.exposure || [];
+            const totalAssets = assets.length;
+            const totalPages = Math.ceil(totalAssets / assetsPageSize);
+            const start = assetsCurrentPage * assetsPageSize;
+            const end = Math.min(start + assetsPageSize, totalAssets);
+            const pageAssets = assets.slice(start, end);
+
+            // Build exposure summary (top-level only)
+            const topExposure = exposure.filter(e => !e.parent);
+            const exposureHtml = topExposure.length > 0 ? `
+                <div style="margin-bottom:12px; padding:8px; background:#1a1e2e; border-radius:6px;">
+                    <div style="font-size:0.8rem; color:var(--accent-color); margin-bottom:6px; font-weight:500;">חשיפות עיקריות</div>
+                    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                        ${topExposure.map(e => `
+                            <span style="font-size:0.75rem; background:#2A2E39; padding:3px 8px; border-radius:3px; color:var(--text-primary);">
+                                ${e.name}: <strong style="color:${e.rate >= 0 ? 'var(--up-color)' : 'var(--down-color)'}">${e.rate.toFixed(1)}%</strong>
+                            </span>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : '';
+
+            const paginationHtml = totalPages > 1 ? `
+                <div style="display:flex; justify-content:center; align-items:center; gap:12px; margin-top:10px;">
+                    <button onclick="assetsPageNav(-1)" ${assetsCurrentPage === 0 ? 'disabled' : ''}
+                        style="background:#2A2E39; color:var(--text-primary); border:1px solid var(--border-color); padding:4px 12px; border-radius:4px; cursor:pointer; font-size:0.85rem;">
+                        &rarr; הקודם
+                    </button>
+                    <span style="font-size:0.8rem; color:var(--text-secondary);">עמוד ${assetsCurrentPage + 1} מתוך ${totalPages}</span>
+                    <button onclick="assetsPageNav(1)" ${assetsCurrentPage >= totalPages - 1 ? 'disabled' : ''}
+                        style="background:#2A2E39; color:var(--text-primary); border:1px solid var(--border-color); padding:4px 12px; border-radius:4px; cursor:pointer; font-size:0.85rem;">
+                        הבא &larr;
+                    </button>
+                </div>
+            ` : '';
+
             overlay.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #2A2E39; padding-bottom:8px;">
-                    <span class="overlay-title" style="border:none; margin:0">הרכב נכסים (${fund.assets.length})</span>
+                    <span class="overlay-title" style="border:none; margin:0">הרכב נכסים - ${data.fund_name || ''} (${totalAssets})</span>
                     <button onclick="document.getElementById('chartOverlay').classList.add('hidden')" style="background:none; border:none; color:#787B86; cursor:pointer; font-size:1.2rem;">&times;</button>
                 </div>
-                <div style="max-height:400px; overflow-y:auto; margin-bottom:10px;">
+                ${exposureHtml}
+                <div style="max-height:350px; overflow-y:auto; margin-bottom:10px;">
                     <table style="width:100%; border-collapse:collapse; font-size:0.85rem;">
                         <thead>
                             <tr style="text-align:right; color:var(--text-secondary); border-bottom:1px solid #2A2E39;">
                                 <th style="padding:4px;">שם נכס</th>
+                                <th style="padding:4px;">סוג</th>
                                 <th style="padding:4px; text-align:left;">%</th>
+                                <th style="padding:4px; text-align:left;">שווי (אלפי ₪)</th>
                             </tr>
                         </thead>
                         <tbody>
-                            ${fund.assets.map(a => `
-                                <tr style="border-bottom:1px solid #2A2E39;">
+                            ${pageAssets.map(a => `
+                                <tr style="border-bottom:1px solid #1a1e2e;">
                                     <td style="padding:6px 4px;">${a.name}</td>
-                                    <td style="padding:6px 4px; text-align:left; font-weight:500; direction:ltr;">${a.percentage}%</td>
+                                    <td style="padding:6px 4px; font-size:0.75rem; color:var(--text-secondary);">${a.type}</td>
+                                    <td style="padding:6px 4px; text-align:left; font-weight:500; direction:ltr;">${a.percentage.toFixed(2)}%</td>
+                                    <td style="padding:6px 4px; text-align:left; direction:ltr; color:var(--text-secondary);">${a.value_nis ? a.value_nis.toFixed(0) : '-'}</td>
                                 </tr>
                             `).join('')}
                         </tbody>
                     </table>
                 </div>
-                <div style="text-align:center;">
-                    <button onclick="requestNextPage('${fund.id}')" style="background:#2A2E39; color:var(--text-primary); border:1px solid var(--border-color); padding:6px 15px; border-radius:4px; cursor:pointer; font-size:0.9rem;">
-                       טען עמוד הבא
-                    </button>
-                    <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:5px;">(יש להריץ את הסקריפט ידנית עבור העמוד הבא)</div>
-                </div>
+                ${paginationHtml}
             `;
         }
-        
-        // Send command to server to run scraper
-        function requestNextPage(fundId) {
-             const overlay = document.getElementById('chartOverlay');
-             
-             // Calculate next page based on current assets count (assuming 20 per page)
-             const currentCount = fundsData[fundId]?.assets?.length || 0;
-             const nextPage = Math.floor(currentCount / 20) + 1; // e.g. 0->1, 20->2, 22->2(oops, partial?), actually scraped pages might be inconsistent.
-             // Safer: just ask user or store page? 
-             // Let's guess: If we have 20, we want page 2. If 40, page 3. If 22, we probably already did page 2 partial?
-             // Scraper dedups, so it is safe to re-run page 2. 
-             // Let's use Math.floor(count/20) + 1. 20->2. 37->2. 
-             // Wait, if 37, we did page 2 (got 17). Next is 3. 
-             // So ceil won't work perfectly if last page was full.
-             // If count % 20 === 0, then next is count/20 + 1.
-             // If count % 20 !== 0, then we are likely ON the last page which checks out.
-             // But wait, scraper writes AFTER page done.
-             // Let's try: Next Page = Math.floor(currentCount / 20) + 1.
-             
-             const pageToScrape = Math.floor(currentCount / 20) + 1;
 
-             // Show spinner
-             overlay.innerHTML = `
-                    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px; color:var(--text-primary);">
-                        <div style="border: 3px solid rgba(255,255,255,0.1); border-radius: 50%; border-top: 3px solid var(--accent-color); width: 30px; height: 30px; animation: spin 1s linear infinite; margin-bottom:15px;"></div>
-                        <span>מריץ סקריפט לדף ${pageToScrape}...</span>
-                        <div id="pollingStatus" style="font-size:0.9rem; color:var(--accent-color); margin-top:8px; font-weight:500;">שולח בקשה...</div>
-                        <button onclick="stopPolling()" style="margin-top:15px; background:none; border:1px solid var(--border-color); color:var(--text-secondary); padding:5px 15px; cursor:pointer; border-radius:4px;">בטל</button>
-                    </div>
-                    <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
-             `;
-             
-             // Call server API
-             fetch(`/run_scraper?fund_id=${fundId}&page=${pageToScrape}`)
-                .then(r => r.json())
-                .then(data => {
-                    console.log("Server response:", data);
-                    if(data.status === 'started') {
-                        // Now start waiting for the file update
-                        waitForUpdate(fundId);
-                    } else {
-                        alert("Error starting scraper: " + JSON.stringify(data));
-                        stopPolling();
-                    }
-                })
-                .catch(err => {
-                    console.error("API Error", err);
-                    document.getElementById('pollingStatus').innerText = "שגיאה בתקשורת עם השרת"; // Communication error
-                    // Fallback to manual message if server not supporting API (e.g. old server still running)
-                    setTimeout(() => {
-                         overlay.innerHTML += `<div style="color:orange; margin-top:10px;">נראה שהשרת לא תומך בבקשה אוטומטית.<br>נא להריץ ידנית: python server.py</div>`;
-                    }, 1000);
-                });
+        function assetsPageNav(direction) {
+            assetsCurrentPage += direction;
+            renderAssetsPage();
         }
         
-        async function waitForUpdate(fundId) {
-             window.stopPollingFlag = false;
-             window.stopPolling = () => { window.stopPollingFlag = true; document.getElementById('chartOverlay').classList.add('hidden'); };
-             
-             let currentCount = fundsData[fundId]?.assets?.length || 0;
-             let attempts = 0;
-             const statusEl = document.getElementById('pollingStatus');
-             
-             while (attempts < 300) {
-                if (window.stopPollingFlag) return;
-                
-                if(statusEl) statusEl.innerText = `ממתין לנתונים חדשים... (${attempts})`;
-                
-                 try {
-                    const response = await fetch('funds_log.json?t=' + new Date().getTime());
-                    const newData = await response.json();
-                    fundsData = newData; 
-                    const freshFund = fundsData[fundId];
-                    
-                    // Logic: If count increased
-                    if (freshFund && freshFund.assets && freshFund.assets.length > currentCount) {
-                        // Data increased!
-                        renderOverlayAssets(freshFund);
-                        return;
-                    }
-                    // Handle case where count didn't increase but we scanned? (e.g., page empty)
-                    // Hard to detect without status file. Let's assume it catches eventually or user cancels.
-                } catch (e) {
-                    console.error(e);
-                }
-                await new Promise(r => setTimeout(r, 2000));
-                attempts++;
-             }
-        }
+        // Old polling functions removed - now using direct API calls
 
         function setChartType(type) {
-            if (isCompareMode) return; // Ignore in compare mode or exit? Let's just switch type and re-render
+            if (isCompareMode) return;
             chartType = type;
-            document.querySelectorAll('[data-type]').forEach(b => b.classList.remove('active'));
-            document.querySelector(`[data-type="${type}"]`).classList.add('active');
+            document.querySelectorAll('.timeframe-btn').forEach(b => b.classList.remove('active'));
+            const typeMap = {'1min':'1MIN', '15min':'15', 'hourly':'H', 'daily':'D', 'weekly':'W'};
+            const btnType = typeMap[type] || type;
+            document.querySelector(`[data-type="${btnType}"]`)?.classList.add('active');
             renderChart();
+            saveState();
+        }
+
+        function setChartStyle(style) {
+            if (isCompareMode) return;
+            chartStyle = style;
+            document.querySelectorAll('.chart-style-btn').forEach(b => b.classList.remove('active'));
+            document.querySelector(`[data-style="${style}"]`)?.classList.add('active');
+            renderChart();
+            saveState();
         }
 
         function toggleCompareMode() {
             isCompareMode = !isCompareMode;
             const btn = document.getElementById('compareBtn');
             btn.classList.toggle('compare-active', isCompareMode);
-            
+
             if (isCompareMode) {
+                 compareFundIds = new Set();
                  document.querySelectorAll('[data-type]').forEach(b => b.classList.remove('active'));
-                 document.getElementById('currentFundInfo').innerHTML = '<span class="current-symbol">השוואת ביצועים</span>';
-                 
-                 // Clear details in compare mode
-                 document.getElementById('detailsContent').innerHTML = '<div style="text-align:center; color: var(--text-secondary); padding: 10px;">מצב השוואה</div>';
+                 document.getElementById('currentFundInfo').innerHTML = '<span class="current-symbol">השוואת ביצועים - בחר ניירות להשוואה</span>';
+
+                 document.getElementById('detailsContent').innerHTML = '<div style="text-align:center; color: var(--text-secondary); padding: 10px;">לחץ על + ליד כל נייר כדי להוסיף להשוואה</div>';
                  document.getElementById('chartOverlay').classList.add('hidden');
-                 
+
+                 renderCompareFundList();
                  renderCompareChart();
             } else {
-                // Return to previous state
-                document.querySelector(`[data-type="${chartType}"]`).classList.add('active');
+                compareFundIds = new Set();
+                const typeMap = {'1min':'1MIN', '15min':'15', 'hourly':'H', 'daily':'D', 'weekly':'W'};
+                const btnType = typeMap[chartType] || chartType;
+                document.querySelector(`[data-type="${btnType}"]`)?.classList.add('active');
+                renderFundList();
                 if (currentFundId) selectFund(currentFundId);
             }
+        }
+
+        function toggleCompareFund(id, event) {
+            if (event) event.stopPropagation();
+            if (compareFundIds.has(id)) {
+                compareFundIds.delete(id);
+            } else {
+                compareFundIds.add(id);
+            }
+            renderCompareFundList();
+            renderCompareChart();
+        }
+
+        function renderCompareFundList() {
+            const list = document.getElementById('fundList');
+            list.innerHTML = '';
+
+            // Show ALL funds from all watchlists
+            const allFundIds = Object.keys(fundsData).filter(k => k !== 'last_updated');
+
+            if (allFundIds.length === 0) {
+                list.innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-secondary);">אין ניירות</div>';
+                return;
+            }
+
+            allFundIds.forEach(id => {
+                const data = fundsData[id];
+                if (!data) return;
+                const history = data.history || {};
+                const dates = Object.keys(history).sort((a,b) => new Date(b) - new Date(a));
+                const currentPrice = dates.length ? history[dates[0]] : 0;
+                const change = (data.details && data.details.daily_change != null)
+                    ? data.details.daily_change
+                    : calculateChange(history);
+
+                const isSelected = compareFundIds.has(id);
+                const item = document.createElement('div');
+                item.className = 'fund-item' + (isSelected ? ' active' : '');
+                item.dataset.id = id;
+                item.onclick = () => toggleCompareFund(id);
+
+                const changeClass = change >= 0 ? 'text-up' : 'text-down';
+                const changeSign = change >= 0 ? '+' : '';
+                const toggleIcon = isSelected ? '✓' : '+';
+                const toggleColor = isSelected ? 'var(--up-color)' : 'var(--text-secondary)';
+
+                item.innerHTML = `
+                    <div class="fund-row-top">
+                        <span style="color:${toggleColor}; font-weight:bold; font-size:1.1rem; margin-left:8px; cursor:pointer;">${toggleIcon}</span>
+                        <span class="fund-symbol">${id}</span>
+                        <span class="fund-price">${currentPrice.toFixed(2)}</span>
+                    </div>
+                    <div class="fund-row-bottom">
+                        <span class="fund-name" style="margin-right:28px;">${data.name}</span>
+                        <span class="fund-change ${changeClass}">${changeSign}${change.toFixed(2)}%</span>
+                    </div>
+                `;
+                list.appendChild(item);
+            });
         }
 
         // --- Chart Rendering Logic ---
@@ -741,22 +1006,27 @@
             const fund = fundsData[currentFundId];
             if (!fund) return;
 
+            const timeUnitMap = {'weekly':'week', 'daily':'day', '1min':'minute', '15min':'minute', 'hourly':'hour'};
+            const timeUnit = timeUnitMap[chartType] || 'day';
+            // Get annotations for current fund
+            const currentAnnotations = getAnnotationsForFund(currentFundId);
             const commonOptions = {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
                     legend: { display: false },
-                    tooltip: { mode: 'index', intersect: false }
+                    tooltip: { mode: 'index', intersect: false },
+                    annotation: { annotations: currentAnnotations }
                 },
                 scales: {
-                    x: { 
-                        type: 'time', 
-                        time: { unit: chartType === 'candle' ? 'week' : 'day' },
+                    x: {
+                        type: 'time',
+                        time: { unit: timeUnit },
                         grid: { color: '#2A2E39' },
                         ticks: { color: '#787B86' }
                     },
                     y: {
-                        position: 'right', // TradingView style
+                        position: 'right',
                         grid: { color: '#2A2E39' },
                         ticks: { color: '#787B86' }
                     }
@@ -764,47 +1034,155 @@
                 interaction: { mode: 'nearest', axis: 'x', intersect: false }
             };
 
-            if (chartType === 'candle') {
-                const data = processCandleData(fund.history);
-                chart = new Chart(ctx, {
-                    type: 'candlestick',
-                    data: {
-                        datasets: [{
-                            label: fund.name,
-                            data: data,
-                            color: { up: '#089981', down: '#F23645', unchanged: '#787B86' },
-                            borderColor: { up: '#089981', down: '#F23645', unchanged: '#787B86' }
-                        }]
-                    },
-                    options: commonOptions
-                });
-            } else {
-                const data = Object.entries(fund.history)
-                    .sort((a,b) => new Date(a[0]) - new Date(b[0]))
-                    .map(([d, p]) => ({ x: new Date(d).getTime(), y: p }));
-                
+            if (chartType === '1min' || chartType === '15min' || chartType === 'hourly') {
+                // Intraday chart from live data
+                const rawPoints = intradayData[currentFundId] || [];
+
+                if (rawPoints.length < 2) {
+                    chart = new Chart(ctx, {
+                        type: 'line',
+                        data: { datasets: [] },
+                        options: {
+                            ...commonOptions,
+                            plugins: {
+                                ...commonOptions.plugins,
+                                title: {
+                                    display: true,
+                                    text: rawPoints.length === 0
+                                        ? 'אין נתונים תוך-יומיים - הנתונים נאגרים כשהשרת רץ בשעות המסחר'
+                                        : 'אוגר נתונים... (נקודה אחת עד כה)',
+                                    color: '#787B86',
+                                    font: { size: 14 }
+                                }
+                            }
+                        }
+                    });
+                    return;
+                }
+
+                // Aggregate points based on timeframe
+                let points;
+                if (chartType === '1min') {
+                    points = rawPoints; // Raw data is ~30sec, close enough for 1min
+                } else {
+                    const intervalMs = chartType === '15min' ? 15*60*1000 : 60*60*1000;
+                    const buckets = {};
+                    rawPoints.forEach(p => {
+                        const t = new Date(p.time);
+                        const bucketTime = new Date(Math.floor(t.getTime() / intervalMs) * intervalMs).getTime();
+                        if (!buckets[bucketTime]) {
+                            buckets[bucketTime] = { time: bucketTime, price: p.price, count: 1 };
+                        } else {
+                            // Use last price in bucket
+                            buckets[bucketTime].price = p.price;
+                            buckets[bucketTime].count++;
+                        }
+                    });
+                    points = Object.values(buckets).sort((a,b) => a.time - b.time);
+                }
+
+                const basePrice = points[0].price;
+                const lastPrice = points[points.length - 1].price;
+                const isUp = lastPrice >= basePrice;
+                const lineColor = isUp ? '#089981' : '#F23645';
+
+                const displayFormat = chartType === 'hourly' ? 'HH:mm' : 'HH:mm';
+                const xUnit = chartType === 'hourly' ? 'hour' : 'minute';
+
                 chart = new Chart(ctx, {
                     type: 'line',
                     data: {
                         datasets: [{
                             label: fund.name,
-                            data: data,
-                            borderColor: '#2962FF',
+                            data: points.map(p => ({ x: p.time, y: p.price })),
+                            borderColor: lineColor,
                             backgroundColor: (context) => {
-                                const ctx = context.chart.ctx;
-                                const gradient = ctx.createLinearGradient(0, 0, 0, ctx.canvas.height);
-                                gradient.addColorStop(0, 'rgba(41, 98, 255, 0.4)');
-                                gradient.addColorStop(1, 'rgba(41, 98, 255, 0)');
+                                const c = context.chart.ctx;
+                                const gradient = c.createLinearGradient(0, 0, 0, c.canvas.height);
+                                gradient.addColorStop(0, isUp ? 'rgba(8,153,129,0.3)' : 'rgba(242,54,69,0.3)');
+                                gradient.addColorStop(1, 'rgba(0,0,0,0)');
                                 return gradient;
                             },
                             borderWidth: 2,
                             fill: true,
                             pointRadius: 0,
-                            pointHoverRadius: 4
+                            pointHoverRadius: 4,
+                            tension: 0.3,
                         }]
                     },
-                    options: commonOptions
+                    options: {
+                        ...commonOptions,
+                        scales: {
+                            ...commonOptions.scales,
+                            x: {
+                                ...commonOptions.scales.x,
+                                time: { unit: xUnit, displayFormats: { minute: 'HH:mm', hour: 'HH:mm' } }
+                            }
+                        }
+                    }
                 });
+            } else {
+                // Daily or Weekly chart - line or candle based on chartStyle
+                const histData = Object.entries(fund.history)
+                    .sort((a,b) => new Date(a[0]) - new Date(b[0]))
+                    .map(([d, p]) => ({ x: new Date(d).getTime(), y: p }));
+
+                if (chartStyle === 'candle') {
+                    // Candle chart
+                    let candleData;
+                    if (chartType === 'weekly') {
+                        candleData = processCandleData(fund.history);
+                    } else {
+                        // Daily candles - each day is one candle
+                        const sorted = Object.entries(fund.history).sort((a,b) => new Date(a[0]) - new Date(b[0]));
+                        candleData = sorted.map(([d, p], i) => {
+                            const prevPrice = i > 0 ? sorted[i-1][1] : p;
+                            return {
+                                x: new Date(d).getTime(),
+                                o: prevPrice,
+                                h: Math.max(prevPrice, p),
+                                l: Math.min(prevPrice, p),
+                                c: p
+                            };
+                        });
+                    }
+                    chart = new Chart(ctx, {
+                        type: 'candlestick',
+                        data: {
+                            datasets: [{
+                                label: fund.name,
+                                data: candleData,
+                                color: { up: '#089981', down: '#F23645', unchanged: '#787B86' },
+                                borderColor: { up: '#089981', down: '#F23645', unchanged: '#787B86' }
+                            }]
+                        },
+                        options: commonOptions
+                    });
+                } else {
+                    // Line chart
+                    chart = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            datasets: [{
+                                label: fund.name,
+                                data: histData,
+                                borderColor: '#2962FF',
+                                backgroundColor: (context) => {
+                                    const c = context.chart.ctx;
+                                    const gradient = c.createLinearGradient(0, 0, 0, c.canvas.height);
+                                    gradient.addColorStop(0, 'rgba(41, 98, 255, 0.4)');
+                                    gradient.addColorStop(1, 'rgba(41, 98, 255, 0)');
+                                    return gradient;
+                                },
+                                borderWidth: 2,
+                                fill: true,
+                                pointRadius: 0,
+                                pointHoverRadius: 4
+                            }]
+                        },
+                        options: commonOptions
+                    });
+                }
             }
         }
 
@@ -812,8 +1190,32 @@
             const ctx = document.getElementById('mainChart').getContext('2d');
             if (chart) chart.destroy();
 
-            const datasets = Object.keys(fundsData)
-                .filter(k => k !== 'last_updated')
+            if (compareFundIds.size === 0) {
+                chart = new Chart(ctx, {
+                    type: 'line',
+                    data: { datasets: [] },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: {
+                                display: true,
+                                text: 'בחר ניירות להשוואה מהרשימה משמאל',
+                                color: '#787B86',
+                                font: { size: 16 }
+                            }
+                        },
+                        scales: {
+                            x: { grid: { color: '#2A2E39' }, ticks: { color: '#787B86' } },
+                            y: { grid: { color: '#2A2E39' }, ticks: { color: '#787B86' } }
+                        }
+                    }
+                });
+                return;
+            }
+
+            const datasets = [...compareFundIds]
+                .filter(id => fundsData[id])
                 .map((id, index) => {
                     const sorted = Object.entries(fundsData[id].history)
                         .sort((a,b) => new Date(a[0]) - new Date(b[0]));
@@ -869,6 +1271,281 @@
             });
         }
 
+        // --- State Persistence ---
+        function saveState() {
+            try {
+                localStorage.setItem('israview_state', JSON.stringify({
+                    fundId: currentFundId,
+                    chartType: chartType,
+                    chartStyle: chartStyle,
+                    watchlistId: currentWatchlistId
+                }));
+            } catch(e) {}
+        }
+
+        // --- Drawing Tools ---
+        let drawMode = null; // null, 'line', 'vline', 'hline'
+        let drawStart = null; // {x, y} first click point
+        let drawings = {}; // keyed by fund_id, array of drawing objects
+        let draggingLine = null; // { index, startMouseX } for dragging vlines
+
+        function loadDrawings() {
+            try {
+                const saved = localStorage.getItem('israview_drawings');
+                if (saved) drawings = JSON.parse(saved);
+            } catch(e) { drawings = {}; }
+        }
+
+        function saveDrawings() {
+            try {
+                localStorage.setItem('israview_drawings', JSON.stringify(drawings));
+            } catch(e) {}
+        }
+
+        function setDrawMode(mode) {
+            if (drawMode === mode) {
+                drawMode = null;
+                drawStart = null;
+                document.querySelectorAll('.draw-btn').forEach(b => b.classList.remove('draw-active'));
+                document.querySelector('.chart-container').classList.remove('drawing-mode');
+                return;
+            }
+            drawMode = mode;
+            drawStart = null;
+            document.querySelectorAll('.draw-btn').forEach(b => b.classList.remove('draw-active'));
+            document.getElementById(mode === 'line' ? 'drawLineBtn' : mode === 'vline' ? 'drawVLineBtn' : 'drawHLineBtn').classList.add('draw-active');
+            document.querySelector('.chart-container').classList.add('drawing-mode');
+        }
+
+        function getChartValueFromEvent(e) {
+            if (!chart) return null;
+            const rect = chart.canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            const xScale = chart.scales.x;
+            const yScale = chart.scales.y;
+            if (!xScale || !yScale) return null;
+            return { x: xScale.getValueForPixel(x), y: yScale.getValueForPixel(y), px: x, py: y };
+        }
+
+        function deleteDrawing(index) {
+            if (!currentFundId || !drawings[currentFundId]) return;
+            drawings[currentFundId].splice(index, 1);
+            saveDrawings();
+            applyDrawingsToChart();
+        }
+
+        function handleChartClick(e) {
+            if (!chart || isCompareMode || !currentFundId) return;
+            if (!drawMode) return;
+            if (draggingLine) return; // Don't draw while dragging
+
+            const point = getChartValueFromEvent(e);
+            if (!point) return;
+
+            if (!drawings[currentFundId]) drawings[currentFundId] = [];
+
+            if (drawMode === 'vline') {
+                drawings[currentFundId].push({ type: 'vline', x: point.x });
+                saveDrawings();
+                applyDrawingsToChart();
+            } else if (drawMode === 'hline') {
+                drawings[currentFundId].push({ type: 'hline', y: point.y });
+                saveDrawings();
+                applyDrawingsToChart();
+            } else if (drawMode === 'line') {
+                if (!drawStart) {
+                    drawStart = { x: point.x, y: point.y };
+                } else {
+                    drawings[currentFundId].push({
+                        type: 'line',
+                        x1: drawStart.x, y1: drawStart.y,
+                        x2: point.x, y2: point.y
+                    });
+                    drawStart = null;
+                    saveDrawings();
+                    applyDrawingsToChart();
+                }
+            }
+        }
+
+        // Dragging lines (vline left/right, hline up/down)
+        function handleChartMouseDown(e) {
+            if (drawMode || !chart || !currentFundId || isCompareMode) return;
+            const fundDrawings = drawings[currentFundId] || [];
+            if (!fundDrawings.length) return;
+
+            const point = getChartValueFromEvent(e);
+            if (!point) return;
+
+            const xScale = chart.scales.x;
+            const yScale = chart.scales.y;
+            const xThreshold = Math.abs(xScale.getValueForPixel(10) - xScale.getValueForPixel(0)) * 0.5;
+            const yThreshold = Math.abs(yScale.getValueForPixel(0) - yScale.getValueForPixel(10)) * 0.5;
+
+            // Find closest vline or hline
+            for (let i = 0; i < fundDrawings.length; i++) {
+                const d = fundDrawings[i];
+                if (d.type === 'vline' && Math.abs(d.x - point.x) < xThreshold) {
+                    draggingLine = { index: i, type: 'vline' };
+                    document.querySelector('.chart-container').classList.add('drawing-mode');
+                    e.preventDefault();
+                    return;
+                }
+                if (d.type === 'hline' && Math.abs(d.y - point.y) < yThreshold) {
+                    draggingLine = { index: i, type: 'hline' };
+                    document.querySelector('.chart-container').classList.add('drawing-mode');
+                    e.preventDefault();
+                    return;
+                }
+            }
+        }
+
+        function handleChartMouseMove(e) {
+            if (!draggingLine || !chart || !currentFundId) return;
+            const point = getChartValueFromEvent(e);
+            if (!point) return;
+            const d = drawings[currentFundId][draggingLine.index];
+            if (draggingLine.type === 'vline') {
+                d.x = point.x;
+            } else if (draggingLine.type === 'hline') {
+                d.y = point.y;
+            }
+            applyDrawingsToChart();
+        }
+
+        function handleChartMouseUp(e) {
+            if (!draggingLine) return;
+            draggingLine = null;
+            document.querySelector('.chart-container').classList.remove('drawing-mode');
+            saveDrawings();
+        }
+
+        function clearAllDrawings() {
+            if (!currentFundId) return;
+            delete drawings[currentFundId];
+            saveDrawings();
+            applyDrawingsToChart();
+        }
+
+        function getAnnotationsForFund(fundId) {
+            const fundDrawings = drawings[fundId] || [];
+            const annotations = {};
+
+            fundDrawings.forEach((d, i) => {
+                const deleteLabel = {
+                    display: true,
+                    content: '\u00d7',
+                    position: 'start',
+                    backgroundColor: 'rgba(242,54,69,0.85)',
+                    color: '#fff',
+                    font: { size: 14, weight: 'bold' },
+                    padding: { top: 2, bottom: 2, left: 5, right: 5 },
+                    borderRadius: 8,
+                    cursor: 'pointer'
+                };
+
+                if (d.type === 'vline') {
+                    annotations[`draw_${i}`] = {
+                        type: 'line',
+                        scaleID: 'x',
+                        value: d.x,
+                        borderColor: '#FFD700',
+                        borderWidth: 2,
+                        borderDash: [5, 3],
+                        label: {
+                            ...deleteLabel,
+                            position: 'start'
+                        },
+                        enter(ctx) { ctx.chart.canvas.style.cursor = 'ew-resize'; },
+                        leave(ctx) { ctx.chart.canvas.style.cursor = 'default'; },
+                        click(ctx, event) {
+                            const yScale = ctx.chart.scales.y;
+                            const topPixel = yScale.top;
+                            const rect = ctx.chart.canvas.getBoundingClientRect();
+                            const clickY = event.y || (event.native?.clientY - rect.top);
+                            if (clickY < topPixel + 25) {
+                                deleteDrawing(i);
+                            }
+                        }
+                    };
+                } else if (d.type === 'hline') {
+                    annotations[`draw_${i}`] = {
+                        type: 'line',
+                        scaleID: 'y',
+                        value: d.y,
+                        borderColor: '#00BFFF',
+                        borderWidth: 2,
+                        borderDash: [5, 3],
+                        label: {
+                            ...deleteLabel,
+                            content: `${d.y.toFixed(2)}  \u00d7`,
+                            backgroundColor: 'rgba(0,191,255,0.85)',
+                            position: 'start'
+                        },
+                        enter(ctx) { ctx.chart.canvas.style.cursor = 'ns-resize'; },
+                        leave(ctx) { ctx.chart.canvas.style.cursor = 'default'; },
+                        click() { deleteDrawing(i); }
+                    };
+                } else if (d.type === 'line') {
+                    annotations[`draw_${i}`] = {
+                        type: 'line',
+                        xScaleID: 'x',
+                        yScaleID: 'y',
+                        xMin: d.x1, xMax: d.x2,
+                        yMin: d.y1, yMax: d.y2,
+                        borderColor: '#FF6B6B',
+                        borderWidth: 2,
+                        label: {
+                            ...deleteLabel,
+                            position: 'end'
+                        },
+                        enter(ctx) { ctx.chart.canvas.style.cursor = 'pointer'; },
+                        leave(ctx) { ctx.chart.canvas.style.cursor = 'default'; },
+                        click() { deleteDrawing(i); }
+                    };
+                }
+            });
+
+            return annotations;
+        }
+
+        function applyDrawingsToChart() {
+            if (!chart || !currentFundId) return;
+            const annotations = getAnnotationsForFund(currentFundId);
+            chart.options.plugins.annotation = { annotations };
+            chart.update();
+        }
+
+        // Attach event handlers to chart canvas
+        (() => {
+            const canvas = document.getElementById('mainChart');
+            if (!canvas) return;
+
+            // For drawing: use mouseup instead of click to avoid annotation plugin swallowing events
+            let drawMouseDown = false;
+            canvas.addEventListener('mousedown', (e) => {
+                if (drawMode) {
+                    drawMouseDown = true;
+                } else {
+                    handleChartMouseDown(e);
+                }
+            });
+            canvas.addEventListener('mouseup', (e) => {
+                if (drawMode && drawMouseDown) {
+                    drawMouseDown = false;
+                    handleChartClick(e);
+                } else {
+                    handleChartMouseUp(e);
+                }
+            });
+            canvas.addEventListener('mousemove', handleChartMouseMove);
+            canvas.addEventListener('mouseleave', (e) => {
+                drawMouseDown = false;
+                handleChartMouseUp(e);
+            });
+        })();
+
         // --- Fund Management Logic ---
 
         let fundsConfig = [];
@@ -883,6 +1560,125 @@
             }
         }
 
+        // ---- Watchlist functions ----
+
+        async function loadWatchlists() {
+            try {
+                const res = await fetch('/api/watchlists');
+                watchlists = await res.json();
+                renderWatchlistSelector();
+            } catch(e) { console.error('Error loading watchlists:', e); }
+        }
+
+        async function loadWatchlistFunds(wlId) {
+            try {
+                const res = await fetch(`/api/watchlists?id=${wlId}`);
+                const funds = await res.json();
+                watchlistFundIds = new Set(funds.map(f => f.id));
+            } catch(e) { console.error('Error loading watchlist funds:', e); }
+        }
+
+        function renderWatchlistSelector() {
+            const sel = document.getElementById('watchlistSelector');
+            sel.innerHTML = watchlists.map(wl =>
+                `<option value="${wl.id}" ${wl.id == currentWatchlistId ? 'selected' : ''}>${wl.name} (${wl.fund_count})</option>`
+            ).join('');
+        }
+
+        async function switchWatchlist(id) {
+            currentWatchlistId = parseInt(id);
+            await loadWatchlistFunds(currentWatchlistId);
+            renderFundList();
+            // Select first fund in new list
+            const firstId = [...watchlistFundIds].find(fid => fundsData[fid]);
+            if (firstId) selectFund(firstId);
+            else {
+                document.getElementById('currentFundInfo').innerHTML = '<span class="current-symbol">הרשימה ריקה</span>';
+                if (chart) { chart.destroy(); chart = null; }
+            }
+            saveState();
+        }
+
+        function toggleListManager() {
+            const modal = document.getElementById('listManagerModal');
+            modal.classList.toggle('hidden');
+            if (!modal.classList.contains('hidden')) renderListManager();
+        }
+
+        function renderListManager() {
+            const container = document.getElementById('listManagerContent');
+            container.innerHTML = watchlists.map(wl => `
+                <div style="display:flex; align-items:center; justify-content:space-between; padding:10px; border-bottom:1px solid #2A2E39;">
+                    <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
+                        <span style="color:var(--text-primary); font-size:0.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${wl.name}</span>
+                        <span style="color:var(--text-secondary); font-size:0.75rem;">(${wl.fund_count})</span>
+                    </div>
+                    <div style="display:flex; gap:6px; flex-shrink:0;">
+                        <button onclick="renameWatchlist(${wl.id}, '${wl.name.replace(/'/g, "\\'")}')" title="שנה שם" style="background:none; border:1px solid #2A2E39; color:var(--accent-color); cursor:pointer; padding:3px 8px; border-radius:3px; font-size:0.8rem;">✏️</button>
+                        ${wl.id !== 1 ? `<button onclick="deleteWatchlist(${wl.id})" title="מחק" style="background:none; border:1px solid #2A2E39; color:var(--down-color); cursor:pointer; padding:3px 8px; border-radius:3px; font-size:0.8rem;">🗑️</button>` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function createWatchlist() {
+            const input = document.getElementById('newListName');
+            const name = input.value.trim();
+            if (!name) return;
+            try {
+                const res = await fetch('/api/watchlists/create', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name})
+                });
+                const data = await res.json();
+                if (data.id) {
+                    input.value = '';
+                    await loadWatchlists();
+                    renderListManager();
+                    // Switch to the new list
+                    currentWatchlistId = data.id;
+                    await loadWatchlistFunds(currentWatchlistId);
+                    renderWatchlistSelector();
+                    renderFundList();
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        async function renameWatchlist(id, currentName) {
+            const newName = prompt('שם חדש לרשימה:', currentName);
+            if (!newName || newName.trim() === '' || newName === currentName) return;
+            try {
+                await fetch('/api/watchlists/rename', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({id, name: newName.trim()})
+                });
+                await loadWatchlists();
+                renderListManager();
+            } catch(e) { console.error(e); }
+        }
+
+        async function deleteWatchlist(id) {
+            if (id === 1) return alert('לא ניתן למחוק את רשימת ברירת המחדל');
+            if (!confirm('למחוק את הרשימה?')) return;
+            try {
+                await fetch('/api/watchlists/delete', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({id})
+                });
+                // If we deleted the current list, switch to default
+                if (currentWatchlistId === id) {
+                    currentWatchlistId = 1;
+                    await loadWatchlistFunds(1);
+                }
+                await loadWatchlists();
+                renderListManager();
+                renderFundList();
+            } catch(e) { console.error(e); }
+        }
+
         function toggleSettingsModal() {
             const modal = document.getElementById('settingsModal');
             modal.classList.toggle('hidden');
@@ -894,29 +1690,34 @@
         function renderSettingsList() {
             const list = document.getElementById('settingsList');
             list.innerHTML = '';
-            
-            const activeFunds = fundsConfig.filter(f => f.isActive);
-            const inactiveFunds = fundsConfig.filter(f => !f.isActive);
-            
-            // Active Section
+
+            // Find current watchlist name
+            const wlName = watchlists.find(w => w.id === currentWatchlistId)?.name || '';
+
+            // Funds in current watchlist
+            const inList = fundsConfig.filter(f => watchlistFundIds.has(f.id));
+            const notInList = fundsConfig.filter(f => !watchlistFundIds.has(f.id));
+
+            // In-list section
             const activeHeader = document.createElement('div');
             activeHeader.className = 'settings-section-header';
-            activeHeader.innerText = `פעילים (${activeFunds.length})`;
+            activeHeader.innerText = `ברשימה "${wlName}" (${inList.length})`;
             list.appendChild(activeHeader);
-            
-            activeFunds.forEach(fund => list.appendChild(createSettingsItem(fund)));
-            
-            // History Section
-            const historyHeader = document.createElement('div');
-            historyHeader.className = 'settings-section-header';
-            historyHeader.innerText = `היסטוריה (לא פעילים) (${inactiveFunds.length})`;
-            historyHeader.style.marginTop = '20px';
-            list.appendChild(historyHeader);
-            
-            inactiveFunds.forEach(fund => list.appendChild(createSettingsItem(fund)));
+
+            inList.forEach(fund => list.appendChild(createSettingsItem(fund, true)));
+
+            // Not in list section
+            if (notInList.length > 0) {
+                const otherHeader = document.createElement('div');
+                otherHeader.className = 'settings-section-header';
+                otherHeader.innerText = `לא ברשימה (${notInList.length})`;
+                otherHeader.style.marginTop = '20px';
+                list.appendChild(otherHeader);
+                notInList.forEach(fund => list.appendChild(createSettingsItem(fund, false)));
+            }
         }
 
-        function createSettingsItem(fund) {
+        function createSettingsItem(fund, inCurrentList) {
             const item = document.createElement('div');
             item.className = 'settings-item';
             item.innerHTML = `
@@ -925,141 +1726,199 @@
                     <span class="settings-name">${fund.name || 'Unknown'}</span>
                 </div>
                 <label class="switch">
-                    <input type="checkbox" ${fund.isActive ? 'checked' : ''} onchange="toggleFundActive('${fund.id}', this.checked, this)">
+                    <input type="checkbox" ${inCurrentList ? 'checked' : ''} onchange="toggleFundInList('${fund.id}', this.checked)">
                     <span class="slider round"></span>
                 </label>
             `;
             return item;
         }
 
-        async function addNewFund() {
+        async function searchTaseFund() {
             const input = document.getElementById('newFundId');
-            const btn = document.getElementById('addFundBtn');
-            const id = input.value.trim();
-            if (!id) return;
-            
-            // UI Loading State
+            const btn = document.getElementById('searchFundBtn');
+            const resultsDiv = document.getElementById('searchResults');
+            const query = input.value.trim();
+            if (!query) return;
+
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner"></span>';
-            input.disabled = true;
-            
+
             try {
-                // 1. Add to DB
+                const resp = await fetch(`/api/tase/search?q=${encodeURIComponent(query)}`);
+                if (!resp.ok) throw new Error('Search failed');
+                const results = await resp.json();
+
+                if (results.length === 0) {
+                    resultsDiv.innerHTML = '<div style="padding:12px; color:var(--text-secondary); text-align:center;">לא נמצאו תוצאות</div>';
+                } else {
+                    resultsDiv.innerHTML = results.map(r => {
+                        const safeName = r.name.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+                        return `
+                        <div class="search-result-item">
+                            <div class="search-result-info">
+                                <div class="search-result-top">
+                                    <span class="search-result-name">${safeName}</span>
+                                    <span class="search-result-type">${r.type}</span>
+                                </div>
+                                <div class="search-result-bottom">
+                                    <span class="search-result-id">${r.id}</span>
+                                    ${r.symbol ? `<span class="search-result-symbol">${r.symbol}</span>` : ''}
+                                    ${r.name_en ? `<span class="search-result-name-en">${r.name_en}</span>` : ''}
+                                </div>
+                            </div>
+                            <button class="search-add-btn" data-fund-id="${r.id}" data-fund-name="${safeName}">+ הוסף</button>
+                        </div>`;
+                    }).join('');
+                    // Attach click handlers via delegation
+                    resultsDiv.querySelectorAll('.search-add-btn').forEach(btn => {
+                        btn.addEventListener('click', () => {
+                            addFundFromSearch(btn.dataset.fundId, btn.dataset.fundName);
+                        });
+                    });
+                }
+                resultsDiv.style.display = 'block';
+            } catch (e) {
+                console.error(e);
+                resultsDiv.innerHTML = '<div style="padding:12px; color:var(--down-color);">שגיאה בחיפוש</div>';
+                resultsDiv.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'חפש';
+            }
+        }
+
+        // Allow Enter key to trigger search
+        (() => {
+            const input = document.getElementById('newFundId');
+            if (input) {
+                input.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') searchTaseFund();
+                });
+            }
+        })();
+
+        async function addFundFromSearch(id, name) {
+            const resultsDiv = document.getElementById('searchResults');
+            const input = document.getElementById('newFundId');
+
+            // Show loading on the clicked item
+            resultsDiv.innerHTML = `<div style="padding:12px; text-align:center; color:var(--accent-color);">מוסיף את "${name}"...</div>`;
+
+            try {
+                // 1. Add to DB with name from TASE + add to current watchlist
                 const addRes = await fetch('/api/funds/add', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: id })
+                    body: JSON.stringify({ id: id, name: name, watchlist_id: currentWatchlistId })
                 });
-                
+
                 if (!addRes.ok) throw new Error('Failed to add fund');
-                
+
                 const addData = await addRes.json();
-                
                 if (addData.existed) {
-                    alert("הקרן כבר קיימת במערכת. מבצע רענון נתונים...");
+                    resultsDiv.innerHTML = '<div style="padding:12px; color:var(--text-secondary); text-align:center;">הקרן כבר קיימת - מרענן נתונים...</div>';
                 }
-                
-                // 2. Refresh Config to show in list immediately (even if no data yet)
+
+                // 2. Refresh config
                 await loadFundsConfig();
-                
-                // 3. Trigger Data Update (Scrape)
-                // Show status? "Fetching data..."
-                btn.innerText = 'טוען...';
-                
+
+                // 3. Trigger data update
+                resultsDiv.innerHTML = `<div style="padding:12px; text-align:center; color:var(--accent-color);">טוען נתוני קרן...</div>`;
+
                 const updateRes = await fetch('/api/funds/update_data', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ id: id })
                 });
-                
+
                 if (updateRes.ok) {
                     // 4. Reload everything
-                    // Reload JSON data
-                    const response = await fetch('funds_log.json?t=' + new Date().getTime());
-                    fundsData = await response.json();
-                    
-                    // Reload Config (to get name if updated)
-                    await loadFundsConfig();
-                    
-                    // Re-render Main List
-                    renderFundList();
-                    
-                    // Select the new fund
-                    selectFund(id);
-                    
-                    input.value = '';
-                    alert('Fund added and data updated successfully!');
-                } else {
-                    alert('Fund added, but failed to fetch initial data. Please try again later.');
-                }
-
-            } catch (e) {
-                console.error(e);
-                alert('Error adding fund: ' + e.message);
-            } finally {
-                btn.disabled = false;
-                btn.innerText = 'הוסף';
-                input.disabled = false;
-                input.focus();
-            }
-        }
-
-        async function toggleFundActive(id, isActive, checkbox) {
-            // Find the slider/label to show loading state if needed
-            const label = checkbox.parentElement;
-            
-            try {
-                // Disable while processing
-                checkbox.disabled = true;
-                
-                // 1. Call Toggle API
-                const res = await fetch('/api/funds/toggle', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: id, isActive: isActive })
-                });
-                
-                if (!res.ok) throw new Error("Toggle failed");
-
-                // Update local config immediately for UI responsiveness
-                const fund = fundsConfig.find(f => f.id === id);
-                if (fund) fund.isActive = isActive;
-
-                // 2. If Activating, fetch new data
-                if (isActive) {
-                    // Show loading indication on the item
-                    label.classList.add('loading-switch');
-                    
-                    const updateRes = await fetch('/api/funds/update_data', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id: id })
-                    });
-                    
-                    if (updateRes.ok) {
-                        // Reload data from file
+                    try {
                         const response = await fetch('funds_log.json?t=' + new Date().getTime());
                         fundsData = await response.json();
-                    }
-                    
-                    label.classList.remove('loading-switch');
+                    } catch(e) { /* might not exist yet */ }
+
+                    await loadFundsConfig();
+                    await loadWatchlistFunds(currentWatchlistId);
+                    await loadWatchlists();
+                    renderFundList();
+                    selectFund(id);
+
+                    input.value = '';
+                    resultsDiv.style.display = 'none';
+                    resultsDiv.innerHTML = '';
+                } else {
+                    resultsDiv.innerHTML = '<div style="padding:12px; color:#F0B90B; text-align:center;">הקרן נוספה, אך טעינת הנתונים נכשלה. נסה שוב מאוחר יותר.</div>';
+                    await loadFundsConfig();
+                    await loadWatchlistFunds(currentWatchlistId);
+                    renderFundList();
                 }
-                
-                // 3. Re-render
-                renderSettingsList();
-                renderFundList();
-                
+
             } catch (e) {
                 console.error(e);
-                alert("Error updating fund status");
-                checkbox.checked = !isActive; // Revert
-            } finally {
-                if(checkbox) checkbox.disabled = false;
+                resultsDiv.innerHTML = `<div style="padding:12px; color:var(--down-color);">שגיאה: ${e.message}</div>`;
             }
         }
 
-        document.addEventListener('DOMContentLoaded', init);
+        async function toggleFundInList(fundId, add) {
+            try {
+                const endpoint = add ? '/api/watchlists/add_fund' : '/api/watchlists/remove_fund';
+                const res = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ watchlist_id: currentWatchlistId, fund_id: fundId })
+                });
+                if (!res.ok) throw new Error('Failed');
+
+                // Update local state
+                if (add) {
+                    watchlistFundIds.add(fundId);
+                    // If fund has no data yet, trigger update
+                    if (!fundsData[fundId]) {
+                        await fetch('/api/funds/update_data', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ id: fundId })
+                        });
+                        const response = await fetch('funds_log.json?t=' + Date.now());
+                        fundsData = await response.json();
+                    }
+                } else {
+                    watchlistFundIds.delete(fundId);
+                }
+
+                await loadWatchlists();
+                renderSettingsList();
+                renderFundList();
+
+            } catch(e) {
+                console.error(e);
+                alert('שגיאה בעדכון הרשימה');
+            }
+        }
+
+        // Run init - handle case where DOMContentLoaded already fired
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
     </script>
+
+    <!-- List Manager Modal -->
+    <div id="listManagerModal" class="modal hidden">
+        <div class="modal-content" style="max-width:400px;">
+            <div class="modal-header">
+                <h3 style="margin:0; color:var(--text-primary);">ניהול רשימות</h3>
+                <button onclick="toggleListManager()" style="background:none; border:none; color:#787B86; cursor:pointer; font-size:1.5rem;">&times;</button>
+            </div>
+            <div id="listManagerContent" style="padding:16px;"></div>
+            <div style="padding:0 16px 16px; display:flex; gap:8px;">
+                <input type="text" id="newListName" placeholder="שם רשימה חדשה" style="flex:1; padding:8px; background:#131722; border:1px solid #2A2E39; color:#D1D4DC; border-radius:4px;">
+                <button onclick="createWatchlist()" style="background:var(--accent-color); color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer; white-space:nowrap;">+ צור</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Settings Modal -->
     <div id="settingsModal" class="modal hidden">
@@ -1070,10 +1929,14 @@
             </div>
             
             <div class="add-fund-section">
-                <input type="text" id="newFundId" placeholder="הכנס מספר קרן" style="flex:1; padding:8px; background:#131722; border:1px solid #2A2E39; color:#D1D4DC; border-radius:4px;">
-                <button id="addFundBtn" onclick="addNewFund()" style="background:var(--accent-color); color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer;">הוסף</button>
+                <input type="text" id="newFundId" placeholder="הכנס מספר קרן או שם לחיפוש" style="flex:1; padding:8px; background:#131722; border:1px solid #2A2E39; color:#D1D4DC; border-radius:4px;">
+                <button id="searchFundBtn" onclick="searchTaseFund()" style="background:var(--accent-color); color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer;">חפש</button>
             </div>
-            
+
+            <div id="searchResults" class="search-results" style="display:none;">
+                <!-- Search results injected here -->
+            </div>
+
             <div id="settingsList" class="settings-list">
                 <!-- Settings items injected here -->
             </div>
@@ -1100,6 +1963,32 @@
         .close-btn:hover { color: #fff; }
         
         .add-fund-section { padding: 16px; display: flex; gap: 8px; border-bottom: 1px solid var(--border-color); }
+
+        .search-results {
+            max-height: 250px; overflow-y: auto; border-bottom: 1px solid var(--border-color);
+        }
+        .search-result-item {
+            padding: 10px 16px; transition: background-color 0.2s;
+            border-bottom: 1px solid #1a1e29;
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+        .search-result-item:hover { background-color: #2962ff1a; }
+        .search-result-item:last-child { border-bottom: none; }
+        .search-result-info { flex: 1; min-width: 0; }
+        .search-result-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+        .search-result-name { font-size: 0.9rem; color: #fff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .search-result-type { font-size: 0.75rem; color: var(--accent-color); background: #2962ff1a; padding: 2px 6px; border-radius: 3px; white-space: nowrap; flex-shrink: 0; }
+        .search-result-bottom { display: flex; gap: 12px; }
+        .search-result-id { font-size: 0.8rem; color: var(--text-secondary); }
+        .search-result-symbol { font-size: 0.8rem; color: var(--up-color); }
+        .search-result-name-en { font-size: 0.75rem; color: #888; font-style: italic; }
+        .search-add-btn {
+            background: var(--up-color); color: #fff; border: none;
+            padding: 6px 14px; border-radius: 4px; cursor: pointer;
+            font-size: 0.85rem; font-weight: 600; white-space: nowrap;
+            flex-shrink: 0; transition: opacity 0.2s;
+        }
+        .search-add-btn:hover { opacity: 0.85; }
         
         .settings-list { padding: 16px; overflow-y: auto; flex: 1; }
         .settings-item {

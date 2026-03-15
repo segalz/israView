@@ -25,7 +25,11 @@ def update_json_log(date_str, fund_id, name, price, details=None):
             "name": name,
             "history": {}
         }
-    
+
+    # תמיד לעדכן את השם (אם לא Unknown)
+    if name and name != 'Unknown':
+        data[fund_id]["name"] = name
+
     # וידוא שהמבנה תקין (אם קיים אבל אין history)
     if "history" not in data[fund_id]:
         data[fund_id]["history"] = {}
